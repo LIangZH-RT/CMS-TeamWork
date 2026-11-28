@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Tomcat 10.1 的 Cookie 处理器：为 JSESSIONID 补上 SameSite=Lax（SRS §4.1.2、architecture.md §5.1）。
+  web.xml 的 <session-config> 只能表达 HttpOnly / Max-Age / Path，SameSite 没有对应的标准元素，
+  因此必须在这里配置。Nginx 同源反向代理下 SameSite=Lax 即可满足需求。
+-->
+<Context>
+    <CookieProcessor className="org.apache.tomcat.util.http.Rfc6265CookieProcessor"
+                     sameSiteCookies="lax"/>
+</Context>

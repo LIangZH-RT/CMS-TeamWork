@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  单 DispatcherServlet 容器（architecture.md §2.10，决策 T7）：
+  不配置 ContextLoaderListener 父容器，全部 Bean 都由 DispatcherServlet 的
+  WebApplicationContext 装载，避免“切面 / @Transactional 在一个容器、目标 Bean 在另一个容器”
+  导致权限闸与操作日志静默失效（§5.1、R18）。
+-->
+<web-app xmlns="https://jakarta.ee/xml/ns/jakartaee"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="https://jakarta.ee/xml/ns/jakartaee
+                             https://jakarta.ee/xml/ns/jakartaee/web-app_6_0.xsd"
+         version="6.0">
+
+    <display-name>CMS - Content Management System</display-name>
+
+    <!-- 请求与响应统一 UTF-8，必须在 DispatcherServlet 之前 -->
+    <filter>
+        <filter-name>characterEncodingFilter</filter-name>
+        <filter-class>org.springframework.web.filter.CharacterEncodingFilter</filter-class>
+        <init-param>
+            <param-name>encoding</param-name>
+            <param-value>UTF-8</param-value>
+        </init-param>
+        <init-param>
+            <param-name>forceRequestEncoding</param-name>
+            <param-value>true</param-value>
+        </init-param>
+        <init-param>
+            <param-name>forceResponseEncoding</param-name>
+            <param-value>true</param-value>
+        </init-param>
+    </filter>
+    <filter-mapping>
+        <filter-name>characterEncodingFilter</filter-name>
+        <url-pattern>/*</url-pattern>
+    </filter-mapping>
+
+    <servlet>
+        <servlet-name>dispatcher</servlet-name>
+        <servlet-class>org.springframework.web.servlet.DispatcherServlet</servlet-class>
+        <init-param>
+            <param-name>contextClass</param-name>
+            <param-value>org.springframework.web.context.support.AnnotationConfigWebApplicationContext</param-value>
+        </init-param>
+        <init-param>
+            <param-name>contextConfigLocation</param-name>
+            <param-value>com.liang.cms.config.AppConfig</param-value>
+        </init-param>
+        <!-- 没有匹配的 Handler 时抛 NoHandlerFoundException，由全局异常处理转成 404 40400（api-spec §3.3） -->
+        <init-param>
+            <param-name>throwExceptionIfNoHandlerFound</param-name>
+            <param-value>true</param-value>
+        </init-param>
+        <load-on-startup>1</load-on-startup>
+        <!-- 单文件 20 MB、单请求 25 MB（architecture.md §2.10 启动入口条） -->
+        <multipart-config>
+            <max-file-size>20971520</max-file-size>
+            <max-request-size>26214400</max-request-size>
+            <file-size-threshold>0</file-size-threshold>
+        </multipart-config>
+    </servlet>
+
+    <servlet-mapping>
+        <servlet-name>dispatcher</servlet-name>
+        <url-pattern>/</url-pattern>
+    </servlet-mapping>
+
+    <!--
+      会话与 Cookie（SRS §4.1.2、architecture.md §5.1）：
+      空闲 30 分钟失效；Cookie 只存会话标识，HttpOnly + Path=/；
+      Max-Age = 43200 秒（12 小时，等于会话绝对有效期）；tracking-mode 只允许 Cookie。
+      SameSite=Lax 由 META-INF/context.xml 的 Rfc6265CookieProcessor 设置。
+    -->
+    <session-config>
+        <session-timeout>30</session-timeout>
+        <cookie-config>
+            <http-only>true</http-only>
+            <max-age>43200</max-age>
+            <path>/</path>
+        </cookie-config>
+        <tracking-mode>COOKIE</tracking-mode>
+    </session-config>
+
+    <!--
+      不配置 <error-page>：不存在的路径由 throwExceptionIfNoHandlerFound 抛
+      NoHandlerFoundException，再由全局异常处理（H 负责）输出 404 40400 统一响应体。
+    -->
+
+</web-app>
