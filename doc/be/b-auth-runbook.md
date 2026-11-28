@@ -173,7 +173,7 @@ FLUSH PRIVILEGES;
 
 ```powershell
 $env:JAVA_HOME = 'D:\soft\java\jdk21'      # JDK 21
-cd D:\1\CMS-TeamWork
+cd D:\1\CMS-B\CMS-TeamWork
 mvn -B '-Dmaven.test.skip=true' clean package
 # 产物：target\cms.war
 ```
