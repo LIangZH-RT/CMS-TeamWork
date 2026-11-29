@@ -109,7 +109,8 @@ CREATE DATABASE cms DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 - `role` / `permission` / `role_permission` 只有读接口，运行期改不了权限（BR-RBAC-002）；
 - `user` 不删除；`category` / `tag` / `article` 只做逻辑删除（BR-USER-002、BR-DEL-002）。
 
-这次偏离已由 A 记入 `doc/context/architecture.md` 与 `doc/context/progress-tracker.md`。
+按评审意见，这次偏离要记进 `doc/context/architecture.md` 与 `doc/context/progress-tracker.md`。
+这两份文档由 A 维护，截至本次提交 `progress-tracker.md` 仍在描述 `R__app_grants`，**这条记录还欠着**，需要 A 补一条决策；B 不去改这两份文件。
 
 ### 2.6 口令为什么必须走环境变量
 
