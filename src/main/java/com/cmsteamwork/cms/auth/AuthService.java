@@ -51,13 +51,13 @@ public class AuthService {
     private static final Logger log = LoggerFactory.getLogger(AuthService.class);
 
     /**
-     * 固定的哑哈希（由随机串生成，不对应任何可用口令）。
+     * 固定的哑哈希，使用与新账号相同的存储格式和 BCrypt 强度。
      *
      * <p>用途见 {@link #equalizeFailureTiming(String)}：登录名不存在或账号已停用时，
      * 也要真跑一次 BCrypt 比较，让失败路径的耗时与“密码错”一致。
      */
     private static final String DUMMY_BCRYPT_HASH =
-            "$2a$10$sYx2/HwRuHcSHVR4hpn4we.kphu6zaTOvsXQ.HlcriwzR.3OCckaK";
+            "$s1$10$sYx2/HwRuHcSHVR4hpn4we.kphu6zaTOvsXQ.HlcriwzR.3OCckaK";
 
     private final UserMapper userMapper;
     private final RoleMapper roleMapper;

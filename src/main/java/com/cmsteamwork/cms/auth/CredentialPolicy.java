@@ -4,6 +4,7 @@ import com.cmsteamwork.cms.common.ApiException;
 import com.cmsteamwork.cms.common.ErrorCode;
 import org.springframework.stereotype.Component;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
@@ -56,7 +57,8 @@ public class CredentialPolicy {
         int codePoints = password.codePointCount(0, password.length());
         if (codePoints < PASSWORD_MIN_CODE_POINTS
                 || codePoints > PASSWORD_MAX_CODE_POINTS
-                || password.isBlank()) {
+                || password.isBlank()
+                || !StandardCharsets.UTF_8.newEncoder().canEncode(password)) {
             throw new ApiException(ErrorCode.PASSWORD_INVALID);
         }
     }
