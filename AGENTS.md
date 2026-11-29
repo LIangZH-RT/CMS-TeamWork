@@ -76,7 +76,7 @@
 ## 6 接口约定速查
 
 完整内容见 `doc/api/api-spec.md`，这里只列最常用的：
-- 前缀 `/api`；匿名入口 `/api/auth/{csrf,register,login}`、`/api/public/**`、`/api/media/{id}`、`/api/media/{id}/download`。
+- 前缀 `/api`；匿名入口 `/api/auth/{csrf,register,login}`、`/api/public/**`、`/api/media/{id}`、`/api/media/{id}/download`、`GET /api/health`。
 - 认证：服务端会话 Cookie（`JSESSIONID`，HttpOnly）+ 除登录外的写请求带 `X-XSRF-TOKEN` 请求头；由 `AuthInterceptor`（401）与 `CsrfInterceptor`（403）校验，会话里只存 `user_id`，状态与角色每请求查库。
 - 响应体统一 `{code, message, data}`；HTTP 状态码按 SRS 使用 400 / 401 / 403 / 404 / 409。
 - 字段 snake_case；时间 ISO 8601 且带时区偏移；分页参数 `page`、`page_size`，返回 `{items, page, page_size, total}`。

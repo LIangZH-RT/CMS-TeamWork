@@ -466,7 +466,7 @@ flowchart LR
 **v2.6 为什么改成切面**（推翻 v2.5"三道闸门全部实现在一个 `AuthzInterceptor`"）：课程评分表点名要求"基于 Spring AOP 的接口权限校验"；而权限点必须声明在具体的 Controller 方法上，注解 + 切面正是 Spring 的惯用写法。为了保住原来"权限判断只有一处可证明"的根基，改为三条结构保证：
 
 1. **判定点仍只有一个**：`PermissionAspect` 是全代码库唯一读取权限集并做比较的地方；Service 里不出现角色或权限判断（源码扫描测试断言 `hasPermission` 只在 `security/` 被调用）。
-2. **漏声明启动即失败**（BR-RBAC-003）：`PermissionCoverageChecker`（v2.6 修订：监听 `ContextRefreshedEvent`，不再是 Boot 的 `ApplicationRunner`）启动时从 `RequestMappingHandlerMapping` 取全部映射，`/api/**` 下除白名单（登录、注册、CSRF 令牌、登出、当前用户、`/api/public/**`、媒体出口 #29 与下载 #43）外，缺 `@RequiresPermission` 的方法直接抛异常、应用部署失败；同时断言声明了 `@RequiresPermission` 的 Controller Bean 是 AOP 代理（`AopUtils.isAopProxy`），防止 `@EnableAspectJAutoProxy` 漏配导致切面静默失效。
+2. **漏声明启动即失败**（BR-RBAC-003）：`PermissionCoverageChecker`（v2.6 修订：监听 `ContextRefreshedEvent`，不再是 Boot 的 `ApplicationRunner`）启动时从 `RequestMappingHandlerMapping` 取全部映射，`/api/**` 下除白名单（登录、注册、CSRF 令牌、登出、当前用户、`GET /api/health`、`/api/public/**`、媒体出口 #29 与下载 #43）外，缺 `@RequiresPermission` 的方法直接抛异常、应用部署失败；同时断言声明了 `@RequiresPermission` 的 Controller Bean 是 AOP 代理（`AopUtils.isAopProxy`），防止 `@EnableAspectJAutoProxy` 漏配导致切面静默失效。
 3. **权限集每请求从库加载**（BR-RBAC-005）：用 `AuthInterceptor` 本次请求按 `user_id` 查到的 `role_id`，`role_permission JOIN permission` 一条 SQL（N+1 落点）；角色和权限都不缓存在会话里，所以角色分配、停用在下一次请求生效。
 
 **切面顺序**：认证与 CSRF 在拦截器里、早于两个切面；`OperationLogAspect` `@Order(1)` 在最外层、`PermissionAspect` `@Order(2)` 在内，权限失败也能留下一条失败日志。`@Transactional` 代理在两者之内（Service 层），所以日志不在业务事务里。
