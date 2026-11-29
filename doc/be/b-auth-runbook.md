@@ -13,17 +13,17 @@
 | 工程骨架 | `pom.xml`（`war`、Spring 6.2.19、MyBatis-Plus 3.5.9、Flyway 11、HikariCP、`spring-security-crypto`，**无 `spring-boot-*` / `spring-security-web`**） | `pom.xml` |
 | 启动入口 | 单一 `DispatcherServlet` + `AnnotationConfigWebApplicationContext`，无 `main` 方法、无 `ContextLoaderListener` | `src/main/webapp/WEB-INF/web.xml` |
 | 会话 / Cookie | 空闲 30 分钟、`HttpOnly`、`Max-Age=43200`、`SameSite=Lax` | `WEB-INF/web.xml` + `META-INF/context.xml` |
-| 配置类 | `AppConfig`、`DataSourceConfig`、`MybatisPlusConfig`、`FlywayConfig`、`WebMvcConfig`、`AopConfig`、`SchedulingConfig`、`ClockConfig`、`SecurityBeansConfig` | `com.liang.cms.config` |
+| 配置类 | `AppConfig`、`DataSourceConfig`、`MybatisPlusConfig`、`FlywayConfig`、`WebMvcConfig`、`AopConfig`、`SchedulingConfig`、`ClockConfig`、`SecurityBeansConfig` | `com.cmsteamwork.cms.config` |
 | 迁移 | `V1__rbac.sql`、`V2__user.sql`、`V3__login_throttle.sql`、`R__app_grants.sql` | `src/main/resources/db/migration` |
-| 认证接口 | #1 `GET /api/auth/csrf`、#2 `POST /api/auth/register`、#3 `POST /api/auth/login`、#4 `POST /api/auth/logout`、#5 `GET /api/auth/me` | `com.liang.cms.auth` |
-| 拦截器 | `AuthInterceptor`（401）、`CsrfInterceptor`（403） | `com.liang.cms.auth` |
-| RBAC 与权限闸 | `@RequiresPermission`、`PermissionAspect`（`@Order(2)`）、`PermissionCoverageChecker`、`PermissionService`、`AuthzWhitelist` | `com.liang.cms.security` |
+| 认证接口 | #1 `GET /api/auth/csrf`、#2 `POST /api/auth/register`、#3 `POST /api/auth/login`、#4 `POST /api/auth/logout`、#5 `GET /api/auth/me` | `com.cmsteamwork.cms.auth` |
+| 拦截器 | `AuthInterceptor`（401）、`CsrfInterceptor`（403） | `com.cmsteamwork.cms.auth` |
+| RBAC 与权限闸 | `@RequiresPermission`、`PermissionAspect`（`@Order(2)`）、`PermissionCoverageChecker`、`PermissionService`、`AuthzWhitelist` | `com.cmsteamwork.cms.security` |
 | 表（5 张，所有者 B） | `role`、`permission`、`role_permission`、`user`、`login_throttle` | 见 §2 |
 | M0 冒烟 | `GET /api/health`（**临时**，进入 M1 前删除） | `config/HealthController` |
 
 **以下是占位实现，归属别人**，H 的 PR 合并后以 H 的版本为准，不要在这些文件上做自己的业务：
 
-- `com.liang.cms.common.*`（统一响应体、错误码、全局异常、共享枚举）→ **H**
+- `com.cmsteamwork.cms.common.*`（统一响应体、错误码、全局异常、共享枚举）→ **H**
 - `config/JacksonConfig.java`（Jackson 装配）→ **H**（B 只放了一个能跑的最小实现）
 - `common/enums/*`（`Role`、`AccountStatus`、`PermissionCode`）→ **H**
 

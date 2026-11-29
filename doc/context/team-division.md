@@ -289,7 +289,7 @@
 
 > **M0 最小骨架合入（2026-11-23 定）**：B 的第一个 PR 只做最小可运行骨架，**先合入 `main`**，验收四条：① WAR 能在 Tomcat 10.1 上启动；② `DataSource` 能连上 MySQL；③ Flyway Bean 在启动时执行迁移（至少跑通 `V1`）；④ 有一个健康检查接口 `GET /api/health` 返回 200。合入后其他人立即在这套骨架上并行开工（各表迁移、`common/`、各自模块）；`AuthInterceptor`、`CsrfInterceptor`、权限切面、操作日志切面和归属 scope 都放到 M1，不卡 M0。`/api/health` 只是 M0 冒烟用，不计入 44 个接口；进入 M1 前由 B 删除，或由 A 在 api-spec 登记后加进认证与权限覆盖检查的白名单。
 
-1. **B**：`pom.xml` 定版（`packaging = war`；Spring Framework 6.2、MyBatis-Plus 非 Boot 依赖、Flyway、MySQL 驱动、HikariCP、`spring-security-crypto`；**不引入任何 `spring-boot-*` 与 `spring-security-web` / `-config`**；版本号见 arch §9.3）、包根 `com.liang.cms` 和 arch §3.1 的空包、`web.xml` 与 `AppConfig` 及各配置类骨架（arch §2.10）、`application.properties`（`cms.storage.root`、`cms.publish.scan-interval`）、Flyway Bean、迁移账号和应用账号分离、`GET /api/health`、Tomcat 10.1 本地运行说明。**这一步就是上面的最小骨架，先合入**；拦截器（`AuthInterceptor` 401、`CsrfInterceptor` 403）放到 M1。
+1. **B**：`pom.xml` 定版（`packaging = war`；Spring Framework 6.2、MyBatis-Plus 非 Boot 依赖、Flyway、MySQL 驱动、HikariCP、`spring-security-crypto`；**不引入任何 `spring-boot-*` 与 `spring-security-web` / `-config`**；版本号见 arch §9.3）、包根 `com.cmsteamwork.cms` 和 arch §3.1 的空包、`web.xml` 与 `AppConfig` 及各配置类骨架（arch §2.10）、`application.properties`（`cms.storage.root`、`cms.publish.scan-interval`）、Flyway Bean、迁移账号和应用账号分离、`GET /api/health`、Tomcat 10.1 本地运行说明。**这一步就是上面的最小骨架，先合入**；拦截器（`AuthInterceptor` 401、`CsrfInterceptor` 403）放到 M1。
 2. **H**（和 1 并行）：`common/` 全部，内容见 §2.1 H。
 3. **各表所有者**（和 1、2 并行）：核对 `doc/db/schema.md` 里本表的规格（有异议提 Issue，A 决定），然后按 §1.3 的顺序写 `V1`～`V11`。参考 DDL 已在本地 MySQL 8.4.6 空库跑通（52 项正反例，schema 附录 A.1），可以直接拆用。
 4. **B**：RBAC 三表、MP 自动填充与逻辑删除验证（`delval = "id"`）、`@RequiresPermission` 注解定义；随后（M1）`security/` 权限切面与启动检查。scope 和归属拦截器由 F 在 M1 完成，端口接口先合入，C 再实现它。

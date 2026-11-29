@@ -41,7 +41,7 @@
 
 ## 4 代码结构约定
 
-后端包根 `com.liang.cms`，**按功能域分包**（不是三层分包）：
+后端包根 `com.cmsteamwork.cms`，**按功能域分包**（不是三层分包）：
 `config/ auth/ security/ system/ article/ taxonomy/ media/ audit/ publicapi/ task/ common/`（`system/` 为 v2.6 用户管理与操作日志查询）
 每个包的职责与禁止事项见 `architecture.md` §3.1。依赖方向：
 - `common` 不依赖任何业务包；`security` **不得反向依赖**业务包；`publicapi` 不被任何后台包依赖。
