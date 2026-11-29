@@ -408,7 +408,7 @@ Flyway 与应用共用同一个 `DataSource`、同一组数据库连接。本地
 | 登录拦截 | `AuthInterceptor`（`HandlerInterceptor.preHandle`，B）：取不到会话或 `LOGIN_USER_ID` → 401；`LOGIN_AT` 距今超过 12 小时 → 销毁会话、401；**每个请求按 `user_id` 查一次 `user` 的 `status` 与 `role_id`**，查不到或为 `DISABLED` → 销毁会话、401（BR-USER-001）。通过后把 `CurrentUser(userId, roleId)` 放进 `CurrentUserHolder`（ThreadLocal，`afterCompletion` 清理），供权限切面、归属 scope 与操作日志使用 |
 | 拦截范围 | `/api/**`。完全匿名：`/api/auth/login`、`/api/auth/register`、`/api/auth/csrf`、`/api/public/**`。**可选认证**：媒体出口 `/api/media/**`（#29、#43）有合法会话时识别身份，没有时按匿名处理，任何情况都不返回 401（§5.4） |
 | CSRF（T2） | `CsrfInterceptor`（排在 `AuthInterceptor` 之后，B）：对 POST / PUT / PATCH / DELETE 且不是 `POST /api/auth/login` 的请求，用 `MessageDigest.isEqual` 比较请求头 `X-XSRF-TOKEN` 与会话属性 `CSRF_TOKEN`，缺失或不等 → 403 `40300`。令牌由 `GET /api/auth/csrf`（#1）用 `SecureRandom` 生成 32 字节、Base64URL 编码后存进会话（无会话时建匿名会话），贴合 SRS §4.1.2 的会话绑定令牌；不下发可读的 CSRF Cookie |
-| 密码（T1） | `spring-security-crypto` 的 `BCryptPasswordEncoder`（强度 10）；只引这一个 jar |
+| 密码（T1） | `CmsPasswordEncoder` 使用 `spring-security-crypto` 的 BCrypt（强度 10）。新密码先用每条记录的随机盐和完整 UTF-8 输入计算 SHA-384，再将 Base64 编码结果交给 BCrypt。新格式用等长前缀标记，兼容已有 BCrypt 哈希和管理员种子（SRS §4.1.1、§4.1.2） |
 | 会话固定攻击 | 登录成功后调用 `HttpServletRequest.changeSessionId()` 更换会话标识，并重新生成 `CSRF_TOKEN`，登录前的令牌随之失效（api-spec §2.2） |
 | 会话有效期 | 空闲 30 分钟由容器 `session-timeout` 负责；绝对有效期 12 小时由 `AuthInterceptor` 比较 `LOGIN_AT`；到期后请求返回 401，须重新登录（SRS 4.1.2） |
 | 登录失败限制 | 同一登录名连续失败 5 次锁定 15 分钟；锁定期间即使密码正确也拒绝，响应与普通失败一致（SRS 4.1.2）。计数存 `login_throttle`，不存在的登录名同样计数 |

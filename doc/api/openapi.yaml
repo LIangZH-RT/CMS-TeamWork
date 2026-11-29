@@ -14,7 +14,7 @@ info:
 
 
 
-    v0.2（SRS v2.6）：新增 #33～#44 共 12 个接口，11 处已有接口改动，新增 7 个错误码，见 api-spec §17。'
+    v0.2（SRS v2.6）：新增 #33～#44 共 12 个接口，11 处已有接口改动，新增 7 个错误码，见 api-spec §17。另有匿名健康检查，不计入 44 个业务接口，见 api-spec §1.7。'
 servers:
 - url: /
   description: 同源部署，Nginx 反向代理 /api/**
@@ -41,7 +41,61 @@ tags:
   description: 媒体资源
 - name: PUBLIC
   description: 博客前台公开接口
+- name: HEALTH
+  description: 服务健康检查
 paths:
+  /api/health:
+    get:
+      tags:
+      - HEALTH
+      summary: 检查服务与数据库状态
+      description: 匿名探针，无需会话或 CSRF。不计入 44 个业务接口。响应中的检查时间为 +08:00，精确到秒。
+      operationId: getHealth
+      security: []
+      responses:
+        '200':
+          description: 数据库可用，服务与数据库状态均为 UP
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    code:
+                      type: integer
+                      enum: [0]
+                    data:
+                      $ref: '#/components/schemas/HealthStatus'
+              example:
+                code: 0
+                message: OK
+                data:
+                  status: UP
+                  database: UP
+                  checked_at: '2026-11-29T18:00:00+08:00'
+        '503':
+          description: 数据库不可用，服务与数据库状态均为 DOWN，错误码复用 50000
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    code:
+                      type: integer
+                      enum: [50000]
+                    data:
+                      $ref: '#/components/schemas/HealthStatus'
+              example:
+                code: 50000
+                message: 服务端异常
+                data:
+                  status: DOWN
+                  database: DOWN
+                  checked_at: '2026-11-29T18:00:00+08:00'
+      x-permission: anonymous
   /api/auth/csrf:
     get:
       tags:
@@ -2109,6 +2163,23 @@ components:
             message: 当前状态不允许该操作
             data: null
   schemas:
+    HealthStatus:
+      type: object
+      required:
+      - status
+      - database
+      - checked_at
+      properties:
+        status:
+          type: string
+          enum: [UP, DOWN]
+        database:
+          type: string
+          enum: [UP, DOWN]
+        checked_at:
+          type: string
+          format: date-time
+          description: 检查时刻，统一 +08:00，精确到秒
     Envelope:
       type: object
       required:
