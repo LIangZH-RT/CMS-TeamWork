@@ -227,7 +227,7 @@ powershell -ExecutionPolicy Bypass -File scripts/verify/auth-smoke.ps1
 
 ### 6.1 接口与安全基线（18/18 通过）
 
-运行环境：Windows + JDK 21.0.10 + Tomcat 10.1.52 + MySQL 8.0.45，`http://127.0.0.1:8080/cms`。
+运行环境：Windows + JDK 21.0.10 + Tomcat 10.1.52 + MySQL 8.0.45，`http://127.0.0.1:8080`。
 
 ```
 [PASS] A  anonymous CSRF token issued                    http=200 code=0
