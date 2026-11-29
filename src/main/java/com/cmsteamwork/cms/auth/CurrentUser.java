@@ -18,13 +18,16 @@ import java.util.Set;
  *   <li>权限集不缓存进会话，也就不存在“改了数据库但会话里还是旧权限”的窗口。</li>
  * </ul>
  *
- * <p>{@link #permissions()} 采用请求内惰性加载：一次请求里权限切面、归属 scope 可能都要判权限，
+ * <p>刻意<b>不含登录名，也不含口令哈希</b>：认证只需要“是谁、什么角色、能不能进”；
+ * 需要登录名的地方（#5 当前用户、操作日志）各自按需再查，不把无关字段挂在这个高频对象上。
+ * 与 {@link UserAuthRow} 配合后，认证链路上根本不读取 {@code password_hash} 这一列。
+ *
+ * <p>{@link #loadedPermissions()} 采用请求内惰性加载：一次请求里权限切面、归属 scope 可能都要判权限，
  * 但只查一次库（N+1 落点）。这是“每请求从库加载”的实现，不是跨请求缓存。
  */
 public final class CurrentUser {
 
     private final long userId;
-    private final String username;
     private final int roleId;
     private final Role role;
     private final String roleName;
@@ -33,10 +36,8 @@ public final class CurrentUser {
     private Set<PermissionCode> permissions;
     private boolean permissionsLoaded;
 
-    public CurrentUser(long userId, String username, int roleId,
-                       Role role, String roleName, AccountStatus status) {
+    public CurrentUser(long userId, int roleId, Role role, String roleName, AccountStatus status) {
         this.userId = userId;
-        this.username = username;
         this.roleId = roleId;
         this.role = role;
         this.roleName = roleName;
@@ -45,10 +46,6 @@ public final class CurrentUser {
 
     public long userId() {
         return userId;
-    }
-
-    public String username() {
-        return username;
     }
 
     public int roleId() {

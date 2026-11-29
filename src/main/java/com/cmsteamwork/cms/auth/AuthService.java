@@ -50,6 +50,15 @@ public class AuthService {
 
     private static final Logger log = LoggerFactory.getLogger(AuthService.class);
 
+    /**
+     * 固定的哑哈希（由随机串生成，不对应任何可用口令）。
+     *
+     * <p>用途见 {@link #equalizeFailureTiming(String)}：登录名不存在或账号已停用时，
+     * 也要真跑一次 BCrypt 比较，让失败路径的耗时与“密码错”一致。
+     */
+    private static final String DUMMY_BCRYPT_HASH =
+            "$2a$10$sYx2/HwRuHcSHVR4hpn4we.kphu6zaTOvsXQ.HlcriwzR.3OCckaK";
+
     private final UserMapper userMapper;
     private final RoleMapper roleMapper;
     private final UserAccountQuery userAccountQuery;
@@ -160,16 +169,21 @@ public class AuthService {
 
         if (loginThrottleService.isLocked(normalizedUsername)) {
             // 锁定期间即使密码正确也拒绝，且响应与普通失败一致（SRS §4.1.2）
+            equalizeFailureTiming(request.password());
             log.warn("登录被拒：登录名处于锁定窗口内 username={}", normalizedUsername);
             throw new ApiException(ErrorCode.LOGIN_FAILED);
         }
 
         User user = userAccountQuery.findByNormalizedUsername(normalizedUsername);
         if (user == null) {
+            // 登录名不存在也跑一次 BCrypt：否则耗时会暴露“这个账号不存在”
+            equalizeFailureTiming(request.password());
             loginThrottleService.recordFailure(normalizedUsername);
             throw new ApiException(ErrorCode.LOGIN_FAILED);
         }
         if (user.getStatus() != AccountStatus.ENABLED) {
+            // 已停用同理，不能比“密码错”快
+            equalizeFailureTiming(request.password());
             loginThrottleService.recordFailure(normalizedUsername);
             throw new ApiException(ErrorCode.LOGIN_FAILED);
         }
@@ -184,6 +198,21 @@ public class AuthService {
         RoleEntity role = userAccountQuery.findRole(user.getRoleId());
         log.info("登录成功 userId={} username={}", user.getId(), normalizedUsername);
         return new LoginResult(toView(user, role));
+    }
+
+    /**
+     * 抹平失败路径的耗时差异（防账号枚举的侧信道）。
+     *
+     * <p>问题：登录名不存在或账号已停用时，代码原本直接返回、<b>不执行 BCrypt</b>；
+     * 而存在的账号会跑一次 BCrypt（强度 10，约 75 ms），不存在的只要几毫秒。
+     * 两条路径的响应体虽然一样，<b>耗时差了约 10 倍</b>，攻击者据此就能枚举账号，
+     * 这与 SRS §4.1.2“四种情况响应内容保持一致”的目标相矛盾。
+     *
+     * <p>做法：这些分支也拿一个固定的哑哈希跑一次 {@link PasswordEncoder#matches}，
+     * 把耗时拉到同一量级；比较结果<b>刻意丢弃</b>，因为这类请求本来就不该通过。
+     */
+    private void equalizeFailureTiming(String rawPassword) {
+        passwordEncoder.matches(rawPassword, DUMMY_BCRYPT_HASH);
     }
 
     /**
@@ -233,7 +262,7 @@ public class AuthService {
      */
     public MeView currentUser() {
         CurrentUser currentUser = CurrentUserHolder.require();
-        User user = userAccountQuery.findById(currentUser.userId());
+        User user = userAccountQuery.findProfileById(currentUser.userId());
         if (user == null) {
             // 拦截器已经查过一次，走到这里说明期间账号被删；按未认证处理
             throw new ApiException(ErrorCode.UNAUTHENTICATED);
