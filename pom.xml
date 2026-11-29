@@ -168,8 +168,13 @@
     </dependencies>
 
     <build>
-        <!-- 部署到外部 Tomcat 10.1，包名 cms.war，上下文路径 /cms -->
-        <finalName>cms</finalName>
+        <!--
+            部署到外部 Tomcat 10.1，包名 ROOT.war，上下文路径为 "/"。
+            这样接口就是同源的 /api/**，与 api-spec 和前端代理的约定一致；
+            用 finalName=cms 会多出 /cms 前缀，前端代理和契约都要跟着加前缀，没必要。
+            部署时把 target/ROOT.war 放进 <tomcat>/webapps/，并先删掉旧的 webapps/ROOT 目录。
+        -->
+        <finalName>ROOT</finalName>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
