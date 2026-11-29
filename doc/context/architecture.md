@@ -129,22 +129,18 @@ Java 21 的虚拟线程可以在需要时把"每请求一线程"的成本降下�
 
 选 MySQL 8 而不选更低版本，是因为本项目用到两个 8.0 才有的能力：**窗口函数**（5.6 的"每篇取最近一条留痕"）和更完整的 **CHECK 约束**。字符集必须 `utf8mb4`——文章标题、摘要、正文、驳回意见全是中文，标签还可能出现 emoji。
 
-MySQL 在本项目里承担两个不能用 Java 代码替代的职责：
+MySQL 在本项目里承担不能用 Java 代码替代的结构约束：
 
 - **`ON DELETE RESTRICT`** 让 BR-DEL-001（只有从未提交过的草稿可删）从"应用层的约定"升级为**数据库层的结构约束**。可删除的文章必然没有留痕，因此这个外键在结构上就挡住了所有"删了已提交文章"的路径，不需要应用层再查一次。
-- **表级权限**让 BR-AUDIT-001（留痕只增不改不删）落地为数据库账号权限，而不是代码自觉（见 4.1）。
 
 ### 2.5 Flyway 的两个特殊职责
 
-Flyway 不只是管 DDL。它承担三件"必须结构性成立、不能写在 Java 里"的事：
+Flyway 不只是管 DDL。它承担两件"必须结构性成立、不能写在 Java 里"的事：
 
 | 迁移职责 | 服务的不变量 | 说明 |
 |---|---|---|
 | 初始化测试管理员账号 | SRS §1.4、§4.1.1、BR-ROLE-001 | 管理员不开放注册，初始管理员只能由数据库初始化产生（v2.6 起其余管理员经角色分配产生，BR-ROLE-005）。密码以 BCrypt 哈希字面量写入迁移脚本 |
-| 写入角色、权限点及其对应关系（v2.6） | BR-RBAC-002、SRS §4.5 | 应用账号对 RBAC 三表只有 `SELECT`，角色权限只能随迁移变更，矩阵在运行期是不变量 |
-| 对 `audit_log`、`sys_operation_log` 只授 `INSERT` / `SELECT` | BR-AUDIT-001、BR-OPLOG-005、INV-04 | 应用数据库账号对这两张表没有 `UPDATE` / `DELETE` 权限。写错代码也删不掉留痕和日志 |
-
-最后一件事尤其重要：如果只靠"我们没写删除接口"来保证留痕不可篡改，那下一次有人为了排查问题手写一条 SQL、或者加了个批量维护接口，约束就没了。把它降级为数据库权限，才是可证明的。
+| 写入角色、权限点及其对应关系（v2.6） | BR-RBAC-002、SRS §4.5 | RBAC 三表没有运行时写入口，角色权限只能随迁移变更，矩阵在运行期是不变量 |
 
 ### 2.6 文件存储：本地磁盘 + `StorageService` 抽象
 
@@ -178,7 +174,7 @@ Quartz 的持久化调度（或任何"发布任务表"方案）会引入一个�
 
 原因很具体：本项目三条最硬约束所依赖的机制，**H2 一个都不完整实现**——
 
-- 不变量 INV-04 靠 MySQL 的表级权限，H2 没有对应用户权限模型；
+- 库表 CHECK 约束的执行语义与 MySQL 不完全一致；
 - BR-DEL-001 靠 `ON DELETE RESTRICT` 的外键行为；
 - 5.6 的"每篇取最近一条留痕"靠窗口函数。
 
@@ -206,11 +202,11 @@ Quartz 的持久化调度（或任何"发布任务表"方案）会引入一个�
 | 容器（T7） | **只用一个 Spring 容器**：全部配置类都由 `DispatcherServlet` 的 WebApplicationContext 装载，**不配 `ContextLoaderListener` 父容器**。理由：本项目只有一个 `DispatcherServlet`，父子容器没有收益；而父子容器最常见的坑——切面、`@Transactional` 或 `@Async` 声明在一个容器、目标 Bean 在另一个容器，于是静默失效——会直接让权限闸与操作日志失效。报告里说明 `ContextLoaderListener` 的作用与本项目不用它的理由 | B |
 | 配置类 | `AppConfig`（`@Configuration` + `@ComponentScan("com.cmsteamwork.cms")` + `@PropertySource`）汇总：`DataSourceConfig`（HikariCP、`DataSourceTransactionManager`、`@EnableTransactionManagement`）、`MybatisPlusConfig`（`MybatisSqlSessionFactoryBean`、插件链、`MetaObjectHandler`、`@MapperScan`）、`FlywayConfig`、`WebMvcConfig`（`@EnableWebMvc`：拦截器注册、Jackson、校验器、`StandardServletMultipartResolver`）、`AopConfig`（`@EnableAspectJAutoProxy(proxyTargetClass = true)`）、`SchedulingConfig`（`@EnableScheduling`、`@EnableAsync` 与线程池） | B 建骨架，各配置类由归属人补全 |
 | 外部配置 | `src/main/resources/application.properties` 经 `@PropertySource` 读入（数据库连接、`cms.storage.root` 等），口令类取值允许用环境变量覆盖。不用 `application.yml`，那是 Boot 的约定 | B |
-| Flyway（T5） | `FlywayConfig` 定义 `@Bean(initMethod = "migrate") Flyway`，`SqlSessionFactory` 以 `@DependsOn("flyway")` 保证先迁移、后建会话工厂。迁移脚本放 `classpath:db/migration`，由迁移账号（有 DDL 权限）执行；应用账号只持有 §2.5 的 DML 权限。Flyway 10 起 MySQL 支持在单独的 `flyway-mysql` 模块里 | B |
+| Flyway（T5） | `FlywayConfig` 定义 `@Bean(initMethod = "migrate") Flyway`，`SqlSessionFactory` 以 `@DependsOn("flyway")` 保证先迁移、后建会话工厂。迁移脚本放 `classpath:db/migration`，Flyway 与应用共用同一个 `DataSource`、同一组数据库连接；本地开发使用单一本地账号即可（包括 root）。Flyway 10 起 MySQL 支持在单独的 `flyway-mysql` 模块里 | B |
 | 认证与 CSRF（T1、T2） | `AuthInterceptor` + `CsrfInterceptor`（`HandlerInterceptor`，§5.1）；密码哈希只引入 `spring-security-crypto` 的 `BCryptPasswordEncoder`，**不引入** `spring-security-web` / `spring-security-config` | B |
 | JSON 与校验 | `WebMvcConfig.configureMessageConverters` 注册统一的 `ObjectMapper`（`JavaTimeModule`、`snake_case`、时间格式按 api-spec §3）；`LocalValidatorFactoryBean`（Hibernate Validator）作为 MVC 校验器 | H |
 | 全局异常与 404 | `@RestControllerAdvice` 统一返回体；不存在的路径由 `NoHandlerFoundException`（Spring 6.1 起默认抛出）/ `NoResourceFoundException` 转成 `404 40400`；不开默认 Servlet 的静态资源映射 | H |
-| 部署（T4） | Maven `packaging = war`，`jakarta.servlet-api` 为 `provided`；部署到外部 **Tomcat 10.1**（Jakarta EE 10，Spring 6.2 支持）；Nginx 反向代理 `/api/**` 到 Tomcat。开发期用 IDE 的 Tomcat 运行配置 | B |
+| 部署（T4） | Maven `packaging = war`，`jakarta.servlet-api` 为 `provided`；部署到外部 **Tomcat 10.1**（Jakarta EE 10，Spring 6.2 支持），上下文为 **ROOT**（接口路径为同源 `/api/**`，不带应用前缀）；Nginx 反向代理 `/api/**` 到 Tomcat。开发期用 IDE 的 Tomcat 运行配置 | B |
 | 版本（T6） | Spring Framework 6.2.x + JDK 21；MyBatis-Plus 用非 Boot 依赖（`com.baomidou:mybatis-plus` + `mybatis-spring` 3.x；3.5.9 起分页插件另需 `mybatis-plus-jsqlparser`）；具体补丁版本在 `pom.xml` 定版 | B |
 
 ---
@@ -346,14 +342,11 @@ web/
 
 > 2026-09-28 删除的旧数据库设计文档不再恢复；全部表的字段级定义自 2026-11-23 起以 `doc/db/schema.md` 为准，参考 DDL 为 `doc/db/schema-reference.sql`（参考脚本，不是迁移）。
 
-**数据库账号权限分离（服务不变量 INV-04）：**
+**数据源与运行时约束（服务不变量 INV-04）：**
 
-| 账号 | 权限 | 用途 |
-|---|---|---|
-| 迁移账号 | DDL + DCL 全量 | 只由 Flyway 使用 |
-| 应用账号 | `login_throttle`、`article_tag`、`media_file`、`media_purge_job` 全部 CRUD；`user`、`category`、`tag`、`article` 仅 `SELECT`/`INSERT`/`UPDATE`（逻辑删除或不可删除）；三张字典表与三张 RBAC 表仅 `SELECT`；`audit_log`、`sys_operation_log` 仅 `SELECT`/`INSERT` | 后端运行时使用 |
+Flyway 与应用共用同一个 `DataSource`、同一组数据库连接。本地开发使用单一本地账号即可（包括 root）。
 
-这是一条**结构性**保证：留痕不可篡改不是因为"我们没写删除接口"，而是因为应用连一把能删的钥匙都没有。同理，应用改不了角色的权限点（给编辑授 `review:approve`），也物理删除不了文章。
+`audit_log`、`sys_operation_log` 只增不改不删；RBAC 三表运行时只读；`user`、`category`、`tag`、`article` 不做物理删除。这些约束由 Service 层保证：对应包不对外提供 UPDATE / DELETE 方法（逻辑删除走 `deleted` 字段的 UPDATE）；集成测试在 Service / Mapper 层断言不存在这类写路径。
 
 ### 4.2 文件存储（本地磁盘）
 
@@ -516,7 +509,7 @@ BR-ISO-003 要求隔离"在数据层强制执行，漏一处即漏洞"。落地�
 - *每个查询手写归属条件* —— 这正是 BR-ISO-003 想避免的形态。漏一处不报错，只能靠 18 条越权用例碰巧覆盖到。
 - *`ArticleScope` 作为必填参数，编译期强制* —— 结构性上最强（漏传编译不过），但代价是所有 Mapper / Service 签名变形，对 8 人课程项目属偏重的投入。若将来读路径继续增多、源码扫描测试不够可靠，这是升级方向。
 
-**管理员的绕过为什么不是后门：** 管理员的 `ALL` 作用域由请求路径与角色推导得出，不接受任何来自客户端的输入，也不存在"临时提权"的方法。它由 `ArticleScopeBinder` 依据权限集里是否有 `article:read:all` 统一推导，权限集又只来自数据库种子（应用账号改不了），因此和编辑的 `OWNER` 一样会被同一批越权用例打到。
+**管理员的绕过为什么不是后门：** 管理员的 `ALL` 作用域由请求路径与角色推导得出，不接受任何来自客户端的输入，也不存在"临时提权"的方法。它由 `ArticleScopeBinder` 依据权限集里是否有 `article:read:all` 统一推导，权限集又只来自数据库种子（运行时不可改），因此和编辑的 `OWNER` 一样会被同一批越权用例打到。
 
 ### 5.4 媒体文件的访问判定
 
@@ -703,7 +696,7 @@ WHERE id = #{id}
 | INV-01 | 进入「已发布」的唯一路径是**审核通过**；不存在第二条入口 | 状态机单一出口 | 5 条禁止路径的用例 + 源码扫描 |
 | INV-02 | 每一条针对 `article` 的读查询都带归属条件；scope 只能由 `ArticleScopeBinder` 设置 | MyBatis-Plus 拦截器 | 18 条越权用例 + 源码扫描 |
 | INV-03 | 管理员不能通过任何接口修改文章内容 | 审核接口的 DTO 里没有内容字段；写路径收口 | 禁止组合用例 + 审核页无编辑控件 |
-| INV-04 | `audit_log`、`sys_operation_log` 只增、不改、不删；RBAC 三表运行时只读 | MySQL 表级权限（应用账号仅 `INSERT`/`SELECT`、RBAC 仅 `SELECT`） | 集成测试直接用应用账号 `UPDATE`，断言失败 |
+| INV-04 | `audit_log`、`sys_operation_log` 只增、不改、不删；RBAC 三表运行时只读 | Service 层不对外提供 UPDATE / DELETE 方法；RBAC 无运行时写入口 | 集成测试在 Service / Mapper 层断言 |
 | INV-05 | 未发布文章的媒体文件不可匿名访问；下架后**立即**失效 | 媒体单一出口 + `storage/` 不在静态映射中 | TU-09 / TU-10 + 静态映射断言 |
 | INV-06 | 正文只存 Markdown 原文；任何字段都不接受 HTML / 脚本 / iframe；视频只存 `https` URL | 字段类型与协议校验 | 禁止组合用例 |
 | INV-07 | `published_at` 只由系统写入；同周期重试不覆盖，下架后再发布更新为本次时间（BR-PUB-006、SRS §5.5） | DTO 无该字段 + 到期发布以 `status='SCHEDULED'` 为门闩，并以本周期无「到期自动发布」留痕防重复 | 同周期重试 + 下架后再发布用例 |
@@ -735,10 +728,10 @@ WHERE id = #{id}
 
 **来源：** BR-AUDIT-001。
 **为什么：** 留痕是"状态可见性"需求的事实来源，也是审核过程唯一的追溯依据。一个能被修改的审计表等于没有审计。
-**怎么强制：** 降级为数据库权限。应用账号对 `audit_log` 只有 `INSERT` 与 `SELECT`，`UPDATE` / `DELETE` 在权限层就被拒绝。同时 `audit/` 包里不提供任何修改或删除方法——两层同时成立。
-**怎么发现违反：** 一条集成测试用应用账号直接执行 `UPDATE audit_log ...` 与 `DELETE FROM audit_log ...`，断言两者都抛异常。
+**怎么强制：** `audit/` 与操作日志包不提供任何修改或删除方法；RBAC 三表没有运行时写入口，变更只随迁移脚本进行。
+**怎么发现违反：** 集成测试在 Service / Mapper 层断言对 `audit_log`、`sys_operation_log` 的 UPDATE / DELETE 不可用，并对 RBAC 三表的运行时写入做同样断言。
 
-> 这条的价值在于它的**位置**：如果只靠"我们没写删除接口"来保证，那么下一次有人为排查问题手写一条维护 SQL，约束就没了。
+> 对应包不暴露修改或删除方法，集成测试锁定这条边界，避免日后为排查问题增加维护接口时把约束冲掉。
 
 ### INV-05 · 未发布内容的媒体不可匿名访问
 
