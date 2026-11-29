@@ -7,7 +7,7 @@
         </encoder>
     </appender>
 
-    <logger name="com.liang.cms" level="DEBUG"/>
+    <logger name="com.cmsteamwork.cms" level="DEBUG"/>
     <logger name="org.springframework" level="INFO"/>
     <logger name="com.baomidou" level="INFO"/>
     <logger name="org.flywaydb" level="INFO"/>

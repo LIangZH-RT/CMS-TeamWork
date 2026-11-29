@@ -1,0 +1,87 @@
+package com.cmsteamwork.cms.config;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.cmsteamwork.cms.auth.AuthInterceptor;
+import com.cmsteamwork.cms.auth.CsrfInterceptor;
+import com.cmsteamwork.cms.security.AuthzWhitelist;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.converter.HttpMessageConverter;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.validation.Validator;
+import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
+import org.springframework.web.servlet.config.annotation.EnableWebMvc;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+import java.util.List;
+
+/**
+ * Spring MVC 装配（B 负责，architecture.md §2.10、§5.1“拦截器顺序”条）。
+ *
+ * <p><b>拦截器顺序是安全语义，不是风格问题</b>：
+ * {@code AuthInterceptor}（401）→ {@code CsrfInterceptor}（403）→ 权限切面（404）→ 状态闸（409）。
+ * 三者都在参数绑定之前执行，所以 401、403 一定先于任何 400（api-spec §2.3）。
+ *
+ * <p>这里<b>不做</b>的两件事，都是有意的：
+ * <ul>
+ *   <li>拦截器只判“是否已登录”，<b>不判角色或权限</b>——授权只在
+ *       {@code PermissionAspect} 里判，避免两套授权并存（决策 D2）；</li>
+ *   <li>不注册任何静态资源映射，{@code storage/} 不得有可直达路径（INV-05）。</li>
+ * </ul>
+ */
+@Configuration
+@EnableWebMvc
+public class WebMvcConfig implements WebMvcConfigurer {
+
+    private final AuthInterceptor authInterceptor;
+    private final CsrfInterceptor csrfInterceptor;
+    private final ObjectMapper objectMapper;
+
+    public WebMvcConfig(AuthInterceptor authInterceptor,
+                        CsrfInterceptor csrfInterceptor,
+                        ObjectMapper objectMapper) {
+        this.authInterceptor = authInterceptor;
+        this.csrfInterceptor = csrfInterceptor;
+        this.objectMapper = objectMapper;
+    }
+
+    @Override
+    public void addInterceptors(InterceptorRegistry registry) {
+        // 1) 认证：匿名入口之外的后台接口都要求有效会话，未登录 / 会话失效 → 401
+        registry.addInterceptor(authInterceptor)
+                .addPathPatterns("/api/**")
+                .excludePathPatterns(AuthzWhitelist.anonymousPatterns())
+                .order(0);
+
+        // 2) CSRF：除登录外所有改变状态的请求校验会话绑定令牌，缺失或不匹配 → 403
+        registry.addInterceptor(csrfInterceptor)
+                .addPathPatterns("/api/**")
+                .order(1);
+
+        // 3) 归属 scope —— 由 F 负责，B 只保留注册位置。
+        //    TODO(F)：F 的 ArticleScopeBinder 合入后按下面这行注册，order 必须是 2（在认证、CSRF 之后）：
+        //    registry.addInterceptor(articleScopeBinder).addPathPatterns("/api/**").order(2);
+    }
+
+    /**
+     * 用统一配置的 {@link ObjectMapper} 替换默认的 Jackson 转换器，
+     * 但保留其余默认转换器（String、byte[]、表单等），避免只留一个转换器造成别处 406。
+     */
+    @Override
+    public void extendMessageConverters(List<HttpMessageConverter<?>> converters) {
+        converters.removeIf(MappingJackson2HttpMessageConverter.class::isInstance);
+        converters.add(0, new MappingJackson2HttpMessageConverter(objectMapper));
+    }
+
+    /** Hibernate Validator 作为 MVC 校验器（{@code @Valid} 与 {@code @Validated} 共用）。 */
+    @Bean
+    public LocalValidatorFactoryBean validator() {
+        return new LocalValidatorFactoryBean();
+    }
+
+    @Override
+    public Validator getValidator() {
+        return validator();
+    }
+}

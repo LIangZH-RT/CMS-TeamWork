@@ -44,7 +44,7 @@
         </init-param>
         <init-param>
             <param-name>contextConfigLocation</param-name>
-            <param-value>com.liang.cms.config.AppConfig</param-value>
+            <param-value>com.cmsteamwork.cms.config.AppConfig</param-value>
         </init-param>
         <!-- 没有匹配的 Handler 时抛 NoHandlerFoundException，由全局异常处理转成 404 40400（api-spec §3.3） -->
         <init-param>
