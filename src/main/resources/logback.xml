@@ -1,5 +1,23 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!--
+  日志配置（B 负责）。
+
+  【为什么默认是 INFO】
+  MyBatis-Plus / MyBatis 把每条 SQL、每个绑定参数都打在 mapper 语句所属 logger 的 DEBUG 级别上。
+  只要把业务包开到 DEBUG，注册、登录时就会把 BCrypt 哈希原样写进 catalina.out：
+
+      UserMapper.insert ==> Parameters: smoke_044504(String),
+        $2a$10$73WeAGl0MB3oAu14ZKXrM.UQcyxVvtnKnlvbRLun5DiJcB1BgH/BG(String), ...
+
+  哈希虽然不是明文，但它落在日志里就等于把离线爆破的素材交出去；配合弱口令可以在很短时间内还原。
+  因此本文件的原则是：**默认 INFO，任何 mapper 包都不允许 DEBUG**。
+  需要在本地临时排查 SQL 时，用启动参数单独开一个包，排查完立刻关掉，不要改这个文件。
+
+  logger 名称说明：MyBatis 的语句日志用的是 mapper 接口全限定名
+  （如 com.cmsteamwork.cms.auth.mapper.UserMapper），所以下面既锁住业务包，也显式锁住各 mapper 包。
+-->
 <configuration>
+
     <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>
             <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] %logger{36} - %msg%n</pattern>
@@ -7,7 +25,18 @@
         </encoder>
     </appender>
 
-    <logger name="com.cmsteamwork.cms" level="DEBUG"/>
+    <!-- 业务代码：INFO。业务日志本身是 INFO / WARN，DEBUG 只应临时开启 -->
+    <logger name="com.cmsteamwork.cms" level="INFO"/>
+
+    <!-- 显式压住 mapper 包：即使有人把上面的级别调成 DEBUG，这里也不会打印 SQL 参数 -->
+    <logger name="com.cmsteamwork.cms.auth.mapper" level="WARN"/>
+    <logger name="com.cmsteamwork.cms.security.mapper" level="WARN"/>
+    <logger name="com.cmsteamwork.cms.article.mapper" level="WARN"/>
+    <logger name="com.cmsteamwork.cms.taxonomy.mapper" level="WARN"/>
+    <logger name="com.cmsteamwork.cms.media.mapper" level="WARN"/>
+    <logger name="com.cmsteamwork.cms.audit.mapper" level="WARN"/>
+    <logger name="com.cmsteamwork.cms.system.mapper" level="WARN"/>
+
     <logger name="org.springframework" level="INFO"/>
     <logger name="com.baomidou" level="INFO"/>
     <logger name="org.flywaydb" level="INFO"/>
@@ -15,4 +44,5 @@
     <root level="INFO">
         <appender-ref ref="CONSOLE"/>
     </root>
+
 </configuration>
