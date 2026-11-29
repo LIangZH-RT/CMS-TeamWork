@@ -14,7 +14,7 @@
 | 启动入口 | 单一 `DispatcherServlet` + `AnnotationConfigWebApplicationContext`，无 `main` 方法、无 `ContextLoaderListener` | `src/main/webapp/WEB-INF/web.xml` |
 | 会话 / Cookie | 空闲 30 分钟、`HttpOnly`、`Max-Age=43200`、`SameSite=Lax` | `WEB-INF/web.xml` + `META-INF/context.xml` |
 | 配置类 | `AppConfig`、`DataSourceConfig`、`MybatisPlusConfig`、`FlywayConfig`、`WebMvcConfig`、`AopConfig`、`SchedulingConfig`、`ClockConfig`、`SecurityBeansConfig` | `com.cmsteamwork.cms.config` |
-| 迁移 | `V1__rbac.sql`、`V2__user.sql`、`V3__login_throttle.sql`、`R__app_grants.sql` | `src/main/resources/db/migration` |
+| 迁移 | `V1__rbac.sql`、`V2__user.sql`、`V3__login_throttle.sql` | `src/main/resources/db/migration` |
 | 认证接口 | #1 `GET /api/auth/csrf`、#2 `POST /api/auth/register`、#3 `POST /api/auth/login`、#4 `POST /api/auth/logout`、#5 `GET /api/auth/me` | `com.cmsteamwork.cms.auth` |
 | 拦截器 | `AuthInterceptor`（401）、`CsrfInterceptor`（403） | `com.cmsteamwork.cms.auth` |
 | RBAC 与权限闸 | `@RequiresPermission`、`PermissionAspect`（`@Order(2)`）、`PermissionCoverageChecker`、`PermissionService`、`AuthzWhitelist` | `com.cmsteamwork.cms.security` |
@@ -55,8 +55,7 @@
 │ V3__login_throttle  (B)       │ ─────────► │  │  记录了"哪些版本已经执行过" │
 │ V4__taxonomy.sql    (F)       │  Flyway    │  └─ role / permission / user… │
 │ …                             │  migrate() │                               │
-│ V11__article_media_fk (C)     │            │  已经执行过的版本不会被重跑    │
-│ R__app_grants.sql   (B)       │            │  新增的版本按顺序补跑          │
+│ V11__article_media_fk (C)     │            │  已执行的不重跑，新增的补跑    │
 └───────────────────────────────┘            └───────────────────────────────┘
 ```
 
@@ -95,28 +94,29 @@ CREATE DATABASE cms DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 若只是某次实验想回到干净状态，也可以在 `flyway_schema_history` 里删掉最后一行再重启（不推荐，
 容易和代码状态不一致；优先用 drop + 重放）。
 
-### 2.5 一个库、两个账号
+### 2.5 一个库、一个账号（2026-11-29 简化）
 
-| 账号 | 权限 | 谁在用 |
-|---|---|---|
-| `cms_migrate` | 该库 DDL + `GRANT OPTION` | **只有** Flyway（`FlywayConfig`） |
-| `cms_app` | 只有 `R__app_grants.sql` 授予的表级 DML | 应用的业务代码（`dataSource`，`@Primary`） |
+本机开发库由**同一个账号**（通常是 `root`）既跑迁移又跑应用：Flyway 与业务代码共用一个连接池、一组账号口令。
 
-这不是洁癖。`R__app_grants.sql` 里：
+早前的版本是「`cms_migrate` 迁移账号 + `cms_app` 应用账号 + `R__app_grants.sql` 精确授权」，
+用数据库权限把「留痕只增、RBAC 运行时只读、逻辑删除表没有 DELETE」变成结构性事实。这次去掉了，理由是：
+本项目没有公共库，每个人在自己机器上开发，本来用的就是 root；这层隔离带不来收益，
+却要维护两套账号 + 一个授权脚本（而且那个脚本还得处理"别人的表还没合并"的情况）。
 
-- `audit_log`、`sys_operation_log` → 只 `SELECT` / `INSERT`
-- `user`、`category`、`tag`、`article` → 不授 `DELETE`（逻辑删除）
-- `role`、`permission`、`role_permission` 与三张字典表 → 只 `SELECT`
+**代价必须说清楚**：那三条约束不再由数据库兜底，改由 **Service 层**保证——
 
-于是"留痕只增不改不删"（INV-04）、"账号不可删除"（BR-USER-002）、"角色权限运行期不可改"
-（BR-RBAC-002）从"我们没写那个接口"变成了**数据库拒绝**。写错代码也做不到。
+- `audit/` 包不提供 update / delete 方法，留痕只写不改（INV-04）；
+- `role` / `permission` / `role_permission` 只有读接口，运行期改不了权限（BR-RBAC-002）；
+- `user` 不删除；`category` / `tag` / `article` 只做逻辑删除（BR-USER-002、BR-DEL-002）。
+
+这次偏离已由 A 记入 `doc/context/architecture.md` 与 `doc/context/progress-tracker.md`。
 
 ### 2.6 口令为什么必须走环境变量
 
 `application.properties` 里只有占位符：
 
 ```properties
-cms.db.app.password=${CMS_DB_APP_PASSWORD:}
+cms.db.password=${CMS_DB_PASSWORD:}
 ```
 
 Spring 的 `Environment` 解析顺序是 JVM 系统属性 → **系统环境变量** → `application.properties`，
@@ -136,9 +136,7 @@ Spring 的 `Environment` 解析顺序是 JVM 系统属性 → **系统环境变�
 |---|---|---|
 | `CMS_DB_URL` | JDBC 连接串 | `jdbc:mysql://127.0.0.1:3306/cms?useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC` |
 | `CMS_DB_SCHEMA` | 库名 | `cms` |
-| `CMS_DB_APP_USER` / `CMS_DB_APP_PASSWORD` | 应用账号 | `cms_app` / 随机 |
-| `CMS_DB_MIGRATE_USER` / `CMS_DB_MIGRATE_PASSWORD` | 迁移账号 | `cms_migrate` / 随机 |
-| `CMS_DB_GRANT_HOST` | 账号 host 部分 | `%`（本地开发） |
+| `CMS_DB_USER` / `CMS_DB_PASSWORD` | 数据库账号（本地可用 root） | `root` / 你自己的口令 |
 | `CMS_STORAGE_ROOT` | 媒体落盘根（E 用） | `./storage` |
 
 ### 3.2 用脚本一次做完
@@ -149,8 +147,7 @@ $env:CMS_MYSQL_ROOT_PASSWORD = '<你的 MySQL root 口令>'
 powershell -ExecutionPolicy Bypass -File scripts/mysql/bootstrap-db.ps1
 ```
 
-脚本做三件事：建库 → 建两个账号并给迁移账号授权 → 把 §3.1 的变量写进**用户级**系统环境变量。
-它不把口令写进任何文件。
+脚本做两件事：建库 → 把 §3.1 那四个变量写进**用户级**系统环境变量。它不把口令写进任何文件。
 
 > 注意：脚本跑完后**必须重开 IDE / 命令行窗口**，已经打开的进程读不到新的环境变量。
 
@@ -158,14 +155,10 @@ powershell -ExecutionPolicy Bypass -File scripts/mysql/bootstrap-db.ps1
 
 ```sql
 CREATE DATABASE IF NOT EXISTS cms DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-CREATE USER IF NOT EXISTS 'cms_migrate'@'%' IDENTIFIED BY '<迁移口令>';
-CREATE USER IF NOT EXISTS 'cms_app'@'%'     IDENTIFIED BY '<应用口令>';
-GRANT ALL PRIVILEGES ON cms.* TO 'cms_migrate'@'%' WITH GRANT OPTION;
-GRANT USAGE ON *.* TO 'cms_app'@'%';
-FLUSH PRIVILEGES;
 ```
 
-然后自己设 §3.1 的环境变量。应用账号的表级权限**不要手工给**，由 `R__app_grants.sql` 在首次启动时授予。
+然后设 §3.1 的四个环境变量（账号就是你本地那个，口令与它一致）。不需要建额外的账号，
+也不需要手工授权——迁移与业务用同一个账号。
 
 ---
 
@@ -175,25 +168,31 @@ FLUSH PRIVILEGES;
 $env:JAVA_HOME = 'D:\soft\java\jdk21'      # JDK 21
 cd D:\1\CMS-B\CMS-TeamWork
 mvn -B '-Dmaven.test.skip=true' clean package
-# 产物：target\cms.war
+# 产物：target\ROOT.war
 ```
 
-部署到 Tomcat 10.1：
+部署到 Tomcat 10.1（**ROOT 上下文**，即接口就是同源的 `/api/**`）：
 
 ```powershell
 $tc = 'D:\1\apache-tomcat-10.1.52-windows-x64\apache-tomcat-10.1.52'
-Copy-Item target\cms.war "$tc\webapps\cms.war" -Force
+# 先清掉旧的 ROOT 应用，否则会被同名目录覆盖不干净
+Remove-Item "$tc\webapps\ROOT" -Recurse -Force -ErrorAction SilentlyContinue
+Copy-Item target\ROOT.war "$tc\webapps\ROOT.war" -Force
 & "$tc\bin\catalina.bat" run
 ```
 
-上下文路径是 **`/cms`**（`pom.xml` 的 `<finalName>cms</finalName>`）。api-spec 里的路径都是
-**相对于上下文根**的，实际访问要带前缀：`http://127.0.0.1:8080/cms/api/...`。
+`pom.xml` 的 `<finalName>ROOT</finalName>` 让包名就是 `ROOT.war`，部署后上下文路径是 `"/"`，
+所以接口地址**不带前缀**：`http://127.0.0.1:8080/api/...`，与 api-spec 和前端同源代理的约定一致。
+
+> 早前的版本用过 `<finalName>cms</finalName>`，那样地址要多一个 `/cms` 前缀，
+> 前端代理和契约都得跟着加，没必要，已改掉。若你在 IDEA 里跑 artifact，
+> 它的上下文名是 `CMS_war_exploded`，那不是本项目的约定，验证脚本请用 `-BaseUrl` 指过去。
 
 启动日志里应当能看到两段关键输出：
 
 ```
 Flyway … Migrating schema `cms` to version "1 - rbac"
-Flyway … Successfully applied 3 migrations … 
+Flyway … Successfully applied 3 migrations …
 权限覆盖检查通过：声明权限点的映射 N 个，白名单例外 6 个
 ```
 
@@ -303,22 +302,20 @@ java.lang.IllegalStateException: 权限覆盖检查失败，应用拒绝启动�
 而是**部署就失败**。正常启动时日志里会有一条：
 `权限覆盖检查通过：声明权限点的映射 N 个，白名单例外 6 个`。
 
-### 6.6 数据库层的权限收口（INV-04）
+### 6.6 数据库权限收口（2026-11-29 改版，原记录作废）
 
-以**应用账号** `cms_app` 直连数据库：
+原来这一节记录的是「以 `cms_app` 直连，`DELETE` / `UPDATE` / `DROP` 全部被 `ERROR 1142` 拒绝」。
+那套双账号模型已经移除（见 §2.5），命令不再可复现，所以这里改成记录**现在靠什么保证同一批约束**：
 
-```
-SELECT COUNT(*) FROM cms.role;             -> 2        （允许）
-SELECT COUNT(*) FROM cms.permission;       -> 27       （允许）
-SELECT COUNT(*) FROM cms.role_permission;  -> 34       （允许）
-DELETE FROM cms.user WHERE id = -1;        -> ERROR 1142 DELETE command denied
-UPDATE cms.role SET name='x' WHERE id=-1;  -> ERROR 1142 UPDATE command denied
-DROP TABLE cms.login_throttle;             -> ERROR 1142 DROP command denied
-```
+| 约束 | 现在由谁保证 |
+|---|---|
+| 留痕只增不改不删（INV-04） | `audit/` 不提供 update / delete 方法；`sys_operation_log` 同理（H） |
+| 账号不可删除（BR-USER-002） | `UserMapper` 只提供查询与 `INSERT` / `UPDATE`，没有删除方法 |
+| RBAC 运行期只读（BR-RBAC-002） | `RoleMapper` / `PermissionMapper` 只有查询方法 |
+| 逻辑删除表没有物理删除（BR-DEL-002） | `article` / `category` / `tag` 走 `@TableLogic`，Service 不调 `deleteById` |
 
-判定依据：INV-04、BR-USER-002、BR-RBAC-002。这三条拒绝**不是代码约定，是数据库拒绝**——
-即使有人写了删除留痕的代码，也执行不了。RBAC 三张表的行数（2 / 27 / 34）同时验证了
-V1 种子与 SRS §4.7 的清单一致。
+仍然可验证、且与本次改动无关的部分：`role` / `permission` / `role_permission` 三表是 2 / 27 / 34 行，
+与 SRS §4.7 一致；`GET /api/auth/me` 返回编辑 14 个、管理员 20 个权限点（见 §6.1 的 K / O）。
 
 ### 6.7 空库重放
 
@@ -327,10 +324,34 @@ installed_rank  version  description      success
 1               1        rbac             1
 2               2        user             1
 3               3        login throttle   1
-4               NULL     app grants       1
 ```
 
 `DROP DATABASE cms` 后重启 Tomcat，Flyway 从 V1 一路重放成功，无手工修补（DoD 第 2 条）。
+
+### 6.8 本轮评审整改的验证（2026-11-29）
+
+评审提了 7 条，逐条给出改动与验证方式：
+
+| 评审意见 | 改动 | 验证结果 |
+|---|---|---|
+| 部署到 ROOT，不要 `/cms` 前缀 | `pom.xml` 改成 `<finalName>ROOT</finalName>` | 产物 `target\ROOT.war`；`http://127.0.0.1:8080/api/health` → 200；18 条用例在**无前缀**下 18/18 通过 |
+| 日志会打印 BCrypt 哈希 | `logback.xml` 默认 INFO，并显式把各 mapper 包压到 WARN；删掉 `application.properties` 里无效的 `logging.level.*` | 跑完 18 条用例后抓 Tomcat 控制台：`Preparing:` **0** 行、`Parameters:` **0** 行、`$2a$10$` **0** 行、` DEBUG ` **0** 行；业务 INFO 仍在（`登录成功 userId=…`、`权限覆盖检查通过…`） |
+| 认证查询带了 `password_hash` | 新增 `UserMapper#selectAuthRow`，只取 `id / role_id / status`；`/me` 改走 `selectProfileById`（不含哈希）；`CurrentUser` 去掉登录名 | 见代码注释；认证链路上不再出现该列 |
+| `/api/health` 数据库挂了仍 200 UP，且回显异常类名 | 数据库不可用 → **503** + `status: DOWN` / `database: DOWN`，删除 `database_error` 字段，异常只进服务端日志 | 直接调用失败分支：`STATUS=503 SERVICE_UNAVAILABLE`，`data={status=DOWN, database=DOWN, checked_at=…}`，**无异常类名字段** |
+| 白名单按通配放行、不分方法 | 改成「HTTP 方法 + 精确路径」`AuthzWhitelist.Route`；启动检查按方法逐个判定 | 新增接口不登记 → 启动失败并指出接口（机制同 §6.5）；`/api/media/**`、`/api/public/**` 通配已移除 |
+| 媒体出口无法做到“可选认证” | `AuthInterceptor` 增加可选认证模式：有会话就识别身份，没有也放行，任何情况都不返回 401 | 见 `AuthzWhitelist.OPTIONAL_AUTH`（`GET /api/media/{mediaId}`、`GET /api/media/{mediaId}/download`）；媒体接口由 E 落地后生效 |
+| 不要双账号权限管理 | 单数据源，删除 `migrationDataSource` 与 `R__app_grants.sql`；约束改由 Service 层保证 | 空库重放只剩 3 条迁移（§6.7）；Flyway 与应用共用一个连接池 |
+| 登录耗时泄露账号是否存在 | 失败分支（不存在 / 已停用 / 锁定）也跑一次固定哑哈希的 `matches` | 预热后交替采样 8 轮：已存在 **192 ms** / 不存在 **199 ms**，差 **7 ms（4%）**，在噪声范围内 |
+
+登录耗时原始数据：
+
+```
+已存在账号（密码错）: 228, 234, 187, 184, 187, 167, 194, 154   平均 192 ms
+不存在的账号        : 309, 220, 229, 151, 183, 163, 157, 181   平均 199 ms
+```
+
+> 说明：第一次用 3 次采样测出来是 433 ms vs 352 ms，差值 81 ms——那是第一个批次吃到了 JVM/连接池冷启动，
+> 不是代码差异。预热后交替采样，差值落到噪声级别。这也是为什么这一节的数字是可复现的：脚本里带了预热。
 
 ---
 
@@ -351,7 +372,7 @@ installed_rank  version  description      success
 | **F** | 判“是否管理员/是否持有某权限点”用 `PermissionService.hasPermission(currentUser, PermissionCode.X)`；**不要**自己写 `role == ADMIN` |
 | **G** | 改 `user.status` / `user.role_id` 走 B 的 `UserService`（本期先只有 `UserAccountQuery` 只读 + `AuthService` 写；G 开工前 B 会补 `UserService.updateStatus/updateRole`）。改完不需要处理会话：`AuthInterceptor` 每请求查状态与角色 |
 | **H** | `@OperationLog` 定义好后，在 `AuthController#login` / `#logout` 上补注解；登录失败那条不记登录名（BR-OPLOG-003） |
-| **E** | `/api/media/**` 已登记为匿名白名单（可选认证）。请在 `MediaAccessPolicy` 里判权，拒绝一律 404、不返回 401 |
+| **E** | 媒体出口已按「方法 + 精确路径」登记进 `AuthzWhitelist.OPTIONAL_AUTH`（`GET /api/media/{mediaId}`、`GET /api/media/{mediaId}/download`）。这是**可选认证**：有会话就识别身份、没有也放行，**任何情况都不返回 401**，所以作者能预览自己草稿里的媒体。判权请在 `MediaAccessPolicy` 里做，拒绝一律 404。新增第二条媒体路径时必须自己来登记，否则启动检查会失败 |
 
 ---
 
@@ -361,5 +382,10 @@ installed_rank  version  description      success
 2. `common/`、`JacksonConfig` 是 H 的占位实现，H 合入后请复核这两处是否与自己的版本冲突。
 3. 本期**不写自动化测试**（`team-division.md` §3.7），但代码已保持可测：时间源是注入的 `Clock`，
    `PasswordEncoder` 是 Bean，`StorageService` 由 E 提供接口。
-4. 权限覆盖检查目前只覆盖 `/api/**`；`/api/health`、`/api/auth/*`、`/api/public/**`、`/api/media/**`
-   在 `AuthzWhitelist` 中登记。
+4. 权限覆盖检查覆盖 `/api/**`，白名单按**「HTTP 方法 + 精确路径」**登记（`AuthzWhitelist`
+   的 `ANONYMOUS` / `LOGIN_ONLY` / `OPTIONAL_AUTH`）。刻意不用 `/**` 通配：否则以后在
+   `/api/media/**` 或 `/api/public/**` 下新增接口会自动同时绕过登录拦截和覆盖检查。
+   新增例外必须由作者自己来登记，否则启动失败并指出是哪个接口。
+5. `GET /api/health` 在数据库不可用时返回 **503** + `status: DOWN`（不再返回 200 UP），
+   且不回显异常类名；异常细节只进服务端日志。数据库不可用时该接口要等连接池超时（默认 10 s）才响应，
+   只适合低频探针。
