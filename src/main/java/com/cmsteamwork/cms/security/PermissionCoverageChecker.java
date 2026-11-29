@@ -9,13 +9,16 @@ import org.springframework.context.ApplicationListener;
 import org.springframework.context.event.ContextRefreshedEvent;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.stereotype.Component;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 启动时的权限覆盖检查（B 负责，SRS BR-RBAC-003，architecture.md §5.2 结构保证 2）。
@@ -62,11 +65,22 @@ public class PermissionCoverageChecker implements ApplicationListener<ContextRef
 
         for (Map.Entry<RequestMappingInfo, HandlerMethod> entry : handlers.entrySet()) {
             HandlerMethod handlerMethod = entry.getValue();
-            for (String pattern : entry.getKey().getPatternValues()) {
+            RequestMappingInfo mappingInfo = entry.getKey();
+            // 白名单按「方法 + 精确路径」登记，所以这里也要按方法逐个判定：
+            // 同一个路径上只要有一个方法没登记成例外，就要求它声明权限点。
+            Set<String> httpMethods = resolveHttpMethods(mappingInfo);
+            for (String pattern : mappingInfo.getPatternValues()) {
                 if (!pattern.startsWith(API_PREFIX)) {
                     continue;
                 }
-                if (AuthzWhitelist.isExempt(pattern)) {
+                boolean exempt = true;
+                for (String httpMethod : httpMethods) {
+                    if (!AuthzWhitelist.isExempt(httpMethod, pattern)) {
+                        exempt = false;
+                        break;
+                    }
+                }
+                if (exempt) {
                     exemptCount++;
                     continue;
                 }
@@ -108,6 +122,25 @@ public class PermissionCoverageChecker implements ApplicationListener<ContextRef
                     + String.join("\n  - ", problems));
         }
         log.info("权限覆盖检查通过：声明权限点的映射 {} 个，白名单例外 {} 个", permissionedCount, exemptCount);
+    }
+
+    /**
+     * 取该映射允许的 HTTP 方法。
+     *
+     * <p>没有限定方法的映射（{@code @RequestMapping} 不写 method）可以对任意方法生效，
+     * 这里按“全部方法”处理——否则一个没写 method 的接口只要有一个方法登记成了例外，
+     * 整条映射就会被误判为已登记。
+     */
+    private Set<String> resolveHttpMethods(RequestMappingInfo mappingInfo) {
+        Set<RequestMethod> declared = mappingInfo.getMethodsCondition().getMethods();
+        if (declared.isEmpty()) {
+            return Set.of("GET", "POST", "PUT", "PATCH", "DELETE");
+        }
+        Set<String> names = new LinkedHashSet<>();
+        for (RequestMethod requestMethod : declared) {
+            names.add(requestMethod.name());
+        }
+        return names;
     }
 
     private String describe(HandlerMethod handlerMethod) {

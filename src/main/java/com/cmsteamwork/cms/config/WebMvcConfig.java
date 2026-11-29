@@ -48,10 +48,12 @@ public class WebMvcConfig implements WebMvcConfigurer {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        // 1) 认证：匿名入口之外的后台接口都要求有效会话，未登录 / 会话失效 → 401
+        // 1) 认证：匿名入口之外的后台接口都要求有效会话，未登录 / 会话失效 → 401。
+        //    这里只排除“匿名入口”；媒体出口 #29 / #43 不排除，由拦截器内部的“可选认证”模式处理
+        //    （有会话就识别身份，没有也放行，任何情况都不返回 401）。
         registry.addInterceptor(authInterceptor)
                 .addPathPatterns("/api/**")
-                .excludePathPatterns(AuthzWhitelist.anonymousPatterns())
+                .excludePathPatterns(AuthzWhitelist.anonymousPathPatterns())
                 .order(0);
 
         // 2) CSRF：除登录外所有改变状态的请求校验会话绑定令牌，缺失或不匹配 → 403
