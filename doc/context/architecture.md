@@ -202,9 +202,9 @@ Quartz 的持久化调度（或任何"发布任务表"方案）会引入一个�
 
 | 事项 | 做法 | 负责 |
 |---|---|---|
-| 启动入口 | `src/main/webapp/WEB-INF/web.xml` 声明唯一的 `DispatcherServlet`（`contextClass` = `AnnotationConfigWebApplicationContext`，`contextConfigLocation` = `com.liang.cms.config.AppConfig`，`load-on-startup` = 1），并声明 `CharacterEncodingFilter`（UTF-8）、`<multipart-config>`（单文件 20 MB、单请求 25 MB）与 `<session-config>`（§5.1）。没有 `main` 方法 | B |
+| 启动入口 | `src/main/webapp/WEB-INF/web.xml` 声明唯一的 `DispatcherServlet`（`contextClass` = `AnnotationConfigWebApplicationContext`，`contextConfigLocation` = `com.cmsteamwork.cms.config.AppConfig`，`load-on-startup` = 1），并声明 `CharacterEncodingFilter`（UTF-8）、`<multipart-config>`（单文件 20 MB、单请求 25 MB）与 `<session-config>`（§5.1）。没有 `main` 方法 | B |
 | 容器（T7） | **只用一个 Spring 容器**：全部配置类都由 `DispatcherServlet` 的 WebApplicationContext 装载，**不配 `ContextLoaderListener` 父容器**。理由：本项目只有一个 `DispatcherServlet`，父子容器没有收益；而父子容器最常见的坑——切面、`@Transactional` 或 `@Async` 声明在一个容器、目标 Bean 在另一个容器，于是静默失效——会直接让权限闸与操作日志失效。报告里说明 `ContextLoaderListener` 的作用与本项目不用它的理由 | B |
-| 配置类 | `AppConfig`（`@Configuration` + `@ComponentScan("com.liang.cms")` + `@PropertySource`）汇总：`DataSourceConfig`（HikariCP、`DataSourceTransactionManager`、`@EnableTransactionManagement`）、`MybatisPlusConfig`（`MybatisSqlSessionFactoryBean`、插件链、`MetaObjectHandler`、`@MapperScan`）、`FlywayConfig`、`WebMvcConfig`（`@EnableWebMvc`：拦截器注册、Jackson、校验器、`StandardServletMultipartResolver`）、`AopConfig`（`@EnableAspectJAutoProxy(proxyTargetClass = true)`）、`SchedulingConfig`（`@EnableScheduling`、`@EnableAsync` 与线程池） | B 建骨架，各配置类由归属人补全 |
+| 配置类 | `AppConfig`（`@Configuration` + `@ComponentScan("com.cmsteamwork.cms")` + `@PropertySource`）汇总：`DataSourceConfig`（HikariCP、`DataSourceTransactionManager`、`@EnableTransactionManagement`）、`MybatisPlusConfig`（`MybatisSqlSessionFactoryBean`、插件链、`MetaObjectHandler`、`@MapperScan`）、`FlywayConfig`、`WebMvcConfig`（`@EnableWebMvc`：拦截器注册、Jackson、校验器、`StandardServletMultipartResolver`）、`AopConfig`（`@EnableAspectJAutoProxy(proxyTargetClass = true)`）、`SchedulingConfig`（`@EnableScheduling`、`@EnableAsync` 与线程池） | B 建骨架，各配置类由归属人补全 |
 | 外部配置 | `src/main/resources/application.properties` 经 `@PropertySource` 读入（数据库连接、`cms.storage.root` 等），口令类取值允许用环境变量覆盖。不用 `application.yml`，那是 Boot 的约定 | B |
 | Flyway（T5） | `FlywayConfig` 定义 `@Bean(initMethod = "migrate") Flyway`，`SqlSessionFactory` 以 `@DependsOn("flyway")` 保证先迁移、后建会话工厂。迁移脚本放 `classpath:db/migration`，由迁移账号（有 DDL 权限）执行；应用账号只持有 §2.5 的 DML 权限。Flyway 10 起 MySQL 支持在单独的 `flyway-mysql` 模块里 | B |
 | 认证与 CSRF（T1、T2） | `AuthInterceptor` + `CsrfInterceptor`（`HandlerInterceptor`，§5.1）；密码哈希只引入 `spring-security-crypto` 的 `BCryptPasswordEncoder`，**不引入** `spring-security-web` / `spring-security-config` | B |
@@ -219,10 +219,10 @@ Quartz 的持久化调度（或任何"发布任务表"方案）会引入一个�
 
 ### 3.1 后端包结构
 
-包根 `com.liang.cms`，按**功能域**分包（不是按 Controller/Service/Mapper 三层分包）。理由：文章域的一个改动会同时落在自己域的 Controller、Service、Mapper 里，按层分包会让每次改动横跨四个目录，也让人无法一眼看出"哪些东西属于媒体"。
+包根 `com.cmsteamwork.cms`，按**功能域**分包（不是按 Controller/Service/Mapper 三层分包）。理由：文章域的一个改动会同时落在自己域的 Controller、Service、Mapper 里，按层分包会让每次改动横跨四个目录，也让人无法一眼看出"哪些东西属于媒体"。
 
 ```
-src/main/java/com/liang/cms/
+src/main/java/com/cmsteamwork/cms/
 ├── config/          AppConfig 与各配置类（v2.6 修订）：数据源与事务、MyBatis-Plus（插件链、MetaObjectHandler）、
 │                    Flyway、Web MVC（拦截器注册、Jackson、校验、multipart）、AOP、调度与异步、存储
 ├── auth/            登录、登出、注册；AuthInterceptor、CsrfInterceptor、CurrentUserHolder（v2.6 修订）
