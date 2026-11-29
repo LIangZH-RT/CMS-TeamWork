@@ -30,8 +30,9 @@
     ANSI, so non-ASCII text would break the parser.
 
 .PARAMETER BaseUrl
-    Context root of the deployed application, default
-    http://127.0.0.1:8080/cms (pom.xml sets finalName=cms).
+    Context root of the deployed application, default http://127.0.0.1:8080.
+    pom.xml sets finalName=ROOT, so the app is served at "/" and the API starts at
+    /api. If you deploy under a context path instead, pass it here.
 
 .PARAMETER AdminUsername
     Login name of the seeded administrator, default admin.
@@ -45,7 +46,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$BaseUrl = 'http://127.0.0.1:8080/cms',
+    [string]$BaseUrl = 'http://127.0.0.1:8080',
     [string]$AdminUsername = 'admin',
     [string]$AdminPassword = 'Admin@12345'
 )

@@ -1,30 +1,23 @@
 <#
 .SYNOPSIS
-    Initialize the local CMS database: create the schema and two accounts
-    (migration account + application account), then persist connection settings
-    as user-level environment variables.
+    Create the local CMS database and persist the connection settings as
+    user-level environment variables.
 
 .DESCRIPTION
-    Why this script exists: Flyway can create tables, but it cannot create the
-    database or the database accounts. "One schema, two accounts" is the premise
-    of schema.md section 8 and R__app_grants.sql:
-      - cms_migrate: migration account, holds DDL and GRANT privileges,
-                     used only by Flyway;
-      - cms_app:     application account, holds only the DML privileges granted
-                     by R__app_grants.sql.
-    The application account has no UPDATE/DELETE on audit_log and no DELETE on
-    user, so audit trails and accounts are structurally immutable (INV-04,
-    BR-USER-002).
+    Flyway can create tables, but it cannot create the database itself.
+    That is all this script does: create the schema, then persist the JDBC URL /
+    schema / user / password so the application picks them up from the environment
+    (application.properties only contains ${CMS_DB_...} placeholders).
 
-    No password is ever written into a repository file:
-      - passwords come from environment variables, or are generated randomly;
-      - unless -NoPersist is given, they are persisted as user-level environment
-        variables and read by Spring's Environment at startup
-        (see src/main/resources/application.properties).
+    Deliberately SINGLE ACCOUNT (2026-11-29): there is no shared database in this
+    project, everyone develops against their own local MySQL, usually as root.
+    The former "cms_migrate + cms_app + R__app_grants.sql" split has been removed;
+    the constraints it enforced (audit log append-only, RBAC read-only at runtime,
+    no DELETE on logically-deleted tables) are now enforced in the service layer.
 
 .NOTES
-    This file is intentionally ASCII-only: Windows PowerShell 5.1 reads
-    BOM-less .ps1 files as ANSI, and non-ASCII comments break the parser.
+    ASCII-only on purpose: Windows PowerShell 5.1 reads BOM-less .ps1 files as
+    ANSI, so non-ASCII text would break the parser.
     Repository text files are UTF-8 without BOM (AGENTS.md section 8).
 
 .PARAMETER MysqlExe
@@ -33,68 +26,40 @@
 .PARAMETER DbName
     Schema name, default cms (must match cms.db.schema).
 
+.PARAMETER DbUser
+    Account the application will use, default root (local development only).
+
 .PARAMETER RootUser
-    Account used to create the schema and the two accounts, default root.
+    Account used to CREATE the schema, default root.
 
 .PARAMETER NoPersist
     Only print the environment variables; do not write them to the system.
 
 .EXAMPLE
+    $env:CMS_MYSQL_ROOT_PASSWORD = '<your root password>'
     powershell -ExecutionPolicy Bypass -File scripts/mysql/bootstrap-db.ps1
 #>
 [CmdletBinding()]
 param(
     [string]$MysqlExe = 'C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe',
     [string]$DbName = 'cms',
+    [string]$DbUser = 'root',
     [string]$RootUser = 'root',
     [switch]$NoPersist
 )
 
 $ErrorActionPreference = 'Stop'
 
-function New-RandomSecret {
-    param([int]$Length = 24)
-    $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
-    $bytes = New-Object byte[] $Length
-    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-    try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
-    $chars = New-Object char[] $Length
-    for ($i = 0; $i -lt $Length; $i++) {
-        $chars[$i] = $alphabet[$bytes[$i] % $alphabet.Length]
-    }
-    return -join $chars
-}
-
-function Get-Or-CreateSecret {
-    param([string]$EnvName)
-    $existing = [Environment]::GetEnvironmentVariable($EnvName, 'User')
-    if (-not [string]::IsNullOrWhiteSpace($existing)) {
-        return $existing
-    }
-    return New-RandomSecret
-}
-
 if (-not (Test-Path $MysqlExe)) {
     throw "mysql client not found: $MysqlExe. Use -MysqlExe or add MySQL bin to PATH."
 }
 
-Write-Host '=== CMS local database bootstrap ===' -ForegroundColor Cyan
+Write-Host '=== CMS local database bootstrap (single account) ===' -ForegroundColor Cyan
 
-# 1) Connection settings. Passwords come from environment variables; if absent, generate.
-$appUser = if ($env:CMS_DB_APP_USER) { $env:CMS_DB_APP_USER } else { 'cms_app' }
-$migrateUser = if ($env:CMS_DB_MIGRATE_USER) { $env:CMS_DB_MIGRATE_USER } else { 'cms_migrate' }
-$grantHost = if ($env:CMS_DB_GRANT_HOST) { $env:CMS_DB_GRANT_HOST } else { '%' }
-$appPassword = Get-Or-CreateSecret 'CMS_DB_APP_PASSWORD'
-$migratePassword = Get-Or-CreateSecret 'CMS_DB_MIGRATE_PASSWORD'
-
-$jdbcUrl = 'jdbc:mysql://127.0.0.1:3306/' + $DbName +
-    '?useUnicode=true&characterEncoding=utf8&connectionTimeZone=UTC' +
-    '&forceConnectionTimeZoneToSession=false&useSSL=false' +
-    '&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true'
-
+$dbPassword = $env:CMS_DB_PASSWORD
 $rootPassword = $env:CMS_MYSQL_ROOT_PASSWORD
 if ([string]::IsNullOrWhiteSpace($rootPassword)) {
-    $secure = Read-Host -AsSecureString "MySQL administrator ($RootUser) password"
+    $secure = Read-Host -AsSecureString "MySQL password for '$RootUser'"
     $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
     try {
         $rootPassword = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
@@ -102,43 +67,37 @@ if ([string]::IsNullOrWhiteSpace($rootPassword)) {
         [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
     }
 }
+if ([string]::IsNullOrWhiteSpace($dbPassword)) {
+    # Local development: the app and the admin account are the same account.
+    $dbPassword = $rootPassword
+}
 if ([string]::IsNullOrWhiteSpace($rootPassword)) {
-    throw 'Administrator password must not be empty. You can preset CMS_MYSQL_ROOT_PASSWORD.'
+    throw 'Password must not be empty. You can preset CMS_MYSQL_ROOT_PASSWORD.'
 }
 
-# 2) Create schema and accounts. Generated passwords contain no quote characters,
-#    so they can be inlined into the statements below.
-$sql = @"
-CREATE DATABASE IF NOT EXISTS ``$DbName``
-  DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-CREATE USER IF NOT EXISTS '$migrateUser'@'$grantHost' IDENTIFIED BY '$migratePassword';
-CREATE USER IF NOT EXISTS '$appUser'@'$grantHost'     IDENTIFIED BY '$appPassword';
-GRANT ALL PRIVILEGES ON ``$DbName``.* TO '$migrateUser'@'$grantHost' WITH GRANT OPTION;
-GRANT USAGE ON *.* TO '$appUser'@'$grantHost';
-FLUSH PRIVILEGES;
-"@
-
-Write-Host "Creating schema $DbName and accounts $migrateUser / $appUser ..."
+Write-Host "Creating schema $DbName ..."
 $previousPwd = $env:MYSQL_PWD
 $env:MYSQL_PWD = $rootPassword
 try {
-    $sql | & $MysqlExe --default-character-set=utf8mb4 -u $RootUser
+    $sql = "CREATE DATABASE IF NOT EXISTS ``$DbName`` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
+    $sql | & $MysqlExe --default-character-set=utf8mb4 -u $RootUser --host=127.0.0.1
     if ($LASTEXITCODE -ne 0) {
-        throw "mysql failed with exit code $LASTEXITCODE. Check the administrator password and the mysql path."
+        throw "mysql failed with exit code $LASTEXITCODE. Check the password and the mysql path."
     }
 } finally {
     $env:MYSQL_PWD = $previousPwd
 }
 
-# 3) Persist as user-level environment variables. application.properties holds no password.
+$jdbcUrl = 'jdbc:mysql://127.0.0.1:3306/' + $DbName +
+    '?useUnicode=true&characterEncoding=utf8&connectionTimeZone=UTC' +
+    '&forceConnectionTimeZoneToSession=false&useSSL=false' +
+    '&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true'
+
 $vars = [ordered]@{
-    'CMS_DB_URL'              = $jdbcUrl
-    'CMS_DB_SCHEMA'           = $DbName
-    'CMS_DB_APP_USER'         = $appUser
-    'CMS_DB_APP_PASSWORD'     = $appPassword
-    'CMS_DB_MIGRATE_USER'     = $migrateUser
-    'CMS_DB_MIGRATE_PASSWORD' = $migratePassword
-    'CMS_DB_GRANT_HOST'       = $grantHost
+    'CMS_DB_URL'      = $jdbcUrl
+    'CMS_DB_SCHEMA'   = $DbName
+    'CMS_DB_USER'     = $DbUser
+    'CMS_DB_PASSWORD' = $dbPassword
 }
 
 Write-Host ''
@@ -162,6 +121,5 @@ if ($NoPersist) {
 }
 
 Write-Host ''
-Write-Host 'Next: build the WAR and deploy it to Tomcat 10.1; Flyway creates the tables' -ForegroundColor Cyan
-Write-Host '      and grants the application account its table-level privileges.'
-Write-Host '      See doc/be/b-auth-runbook.md'
+Write-Host 'Next: deploy target/ROOT.war into Tomcat 10.1 webapps/ so the app is served at "/".'
+Write-Host '      Flyway applies V1..V3 on startup. See doc/be/b-auth-runbook.md'
