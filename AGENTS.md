@@ -48,7 +48,7 @@
 
 数据库：
 - 表、字段、约束以 `doc/db/schema.md` 为准；迁移按其 §8 的 V1～V11 顺序，每张表只由所有者改（`team-division.md` §1.3）。
-- `category`、`tag`、`article` 只做**逻辑删除**（`@TableLogic`，`deleted` 为 0 或行 id，实体字段声明为 `Long`）；`user` **没有 `deleted` 列、不可删除**，只能停用（BR-USER-002），不要给 `User` 加 `@TableLogic`。这四张表应用账号都没有 `DELETE` 权限。手写 XML 要自己加 `deleted = 0`；唯一例外是 BR-ROLE-005 的作者判定，要包含已删除文章（schema USER-03）。
+- `category`、`tag`、`article` 只做**逻辑删除**（`@TableLogic`，`deleted` 为 0 或行 id，实体字段声明为 `Long`）；`user` **没有 `deleted` 列、不可删除**，只能停用（BR-USER-002），不要给 `User` 加 `@TableLogic`。这四张表的 Service 不提供物理删除方法。手写 XML 要自己加 `deleted = 0`；唯一例外是 BR-ROLE-005 的作者判定，要包含已删除文章（schema USER-03）。
 - 枚举在库里与接口里是**同一套英文代码**，用 MyBatis-Plus `@EnumValue` 直接映射，不做中英映射。
 - schema §6 列出的服务层规则（AUD-01～08、USER-01、TAX-01、MEDIA-01～03、ART-01）数据库不会替你挡，必须在对应 Service 里校验。
 
@@ -63,7 +63,7 @@
 1. **状态只能走状态机**：`article.status` 只有 `ArticleStateMachine.transition(...)` 一个写入口；不存在 `setStatus`，不存在接收**文章** `status` 的 DTO。进入「已发布」的唯一路径是审核通过（INV-01）。
 2. **归属隔离在数据层**：文章读查询的归属条件由 MyBatis-Plus 拦截器追加，scope 只能由 `ArticleScopeBinder` 设置；写路径只经 `ArticleRepository` 的固定方法（INV-02）。
 3. **管理员不能改内容**：审核相关接口的 DTO 里根本没有内容字段（INV-03）。
-4. **留痕只增**：`audit/` 包里不写 update / delete 方法；应用数据库账号只有 `INSERT`/`SELECT`（INV-04）。
+4. **留痕只增**：`audit/` 包里不写 update / delete 方法；集成测试在 Service / Mapper 层断言（INV-04）。
 5. **媒体单一出口**：所有文件只经 `GET /api/media/{media_id}`（#29）与 `/download`（#43）共用的同一个 `MediaAccessPolicy` 判权后由应用读盘返回；`storage/` 不得出现在任何静态资源映射里（INV-05）。
 6. **正文只存 Markdown 原文**：后端不渲染、不消毒、不接受 HTML / 脚本 / iframe；视频只存 `https` URL（INV-06）。
 7. **文章的系统字段只由系统写**：文章的 `published_at`、`author_id`、`status`、`version`、时间戳不出现在文章写接口（#7、#9）的请求 DTO 里；请求带了直接 400（INV-07、INV-08）。这条只针对文章：#34 账号启停、#38 分类启停的请求体本来就是 `status`，不要被全局规则误拒（api-spec §1.2）。编辑文章用 `expected_version` 做乐观锁，不一致返回 `409 40907`。
@@ -76,7 +76,7 @@
 ## 6 接口约定速查
 
 完整内容见 `doc/api/api-spec.md`，这里只列最常用的：
-- 前缀 `/api`；匿名入口 `/api/auth/{csrf,register,login}`、`/api/public/**`、`/api/media/{id}`、`/api/media/{id}/download`。
+- 前缀 `/api`；匿名入口 `/api/auth/{csrf,register,login}`、`/api/public/**`、`/api/media/{id}`、`/api/media/{id}/download`、`GET /api/health`。
 - 认证：服务端会话 Cookie（`JSESSIONID`，HttpOnly）+ 除登录外的写请求带 `X-XSRF-TOKEN` 请求头；由 `AuthInterceptor`（401）与 `CsrfInterceptor`（403）校验，会话里只存 `user_id`，状态与角色每请求查库。
 - 响应体统一 `{code, message, data}`；HTTP 状态码按 SRS 使用 400 / 401 / 403 / 404 / 409。
 - 字段 snake_case；时间 ISO 8601 且带时区偏移；分页参数 `page`、`page_size`，返回 `{items, page, page_size, total}`。

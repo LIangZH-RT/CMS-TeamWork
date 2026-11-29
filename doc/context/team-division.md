@@ -93,7 +93,6 @@
 | `V9__audit_log.sql` | H | `audit_log`（3 条关键条件 CHECK、两条唯一键、外键 RESTRICT） | V2、V5、V8 |
 | `V10__sys_operation_log.sql` | H | `sys_operation_log`（指向 `user` 的外键可空） | V2 |
 | `V11__article_media_fk.sql` | C | `article` 两列 → `media_file` 的外键（环形依赖，必须在 V7 之后） | V5、V7 |
-| `R__app_grants.sql` | B | 应用账号权限：业务表 CRUD，但 `user`、`category`、`tag`、`article` 不给 `DELETE`（逻辑删除）；RBAC 三表与字典表只 `SELECT`；`audit_log`、`sys_operation_log` 只 `SELECT`/`INSERT`（INV-04） | 全部 |
 
 4. 之后新增的迁移按 `V<下一个空号>__<表>_<说明>.sql` 编号，在 PR 标题里写明号码；合并前撞号的，由**后合并的一方**改号（只允许改未合并的迁移）。**已合并的迁移不得修改**，只能追加新的。
 
@@ -118,7 +117,7 @@
 - **后端工作量**：约 3～4 人日。
 
 #### B：M0 工程骨架 + 认证 + RBAC + 权限切面
-- **包**：`config/`、`auth/`、`security/`，以及工程本身（`pom.xml` 定版、`packaging = war`、`web.xml`、`AppConfig` 与各配置类骨架、`application.properties`、Flyway Bean、数据库双账号；arch §2.10）。
+- **包**：`config/`、`auth/`、`security/`，以及工程本身（`pom.xml` 定版、`packaging = war`、`web.xml`、`AppConfig` 与各配置类骨架、`application.properties`、Flyway Bean、单一 `DataSource`；arch §2.10）。
 - **接口**：#1 `GET /api/auth/csrf`，#2 `POST /api/auth/register`，#3 `POST /api/auth/login`，#4 `POST /api/auth/logout`，#5 `GET /api/auth/me`（v2.6 返回权限点列表）。#36/#37 已移给 G（决策 T8）。
 - **横切**：
   - v2.6 修订（不用 Spring Boot / Security，arch §2.10、§5.1）：单一 `DispatcherServlet` 容器与 `AppConfig`；`DataSource`、`DataSourceTransactionManager`、`MybatisSqlSessionFactoryBean`、`@MapperScan`、Flyway Bean；`AuthInterceptor`（未登录 401、绝对 12 小时、**每请求按 `user_id` 查状态与 `role_id`**）、`CsrfInterceptor`（会话令牌 + `X-XSRF-TOKEN`，403）、`spring-security-crypto` 的 BCrypt、`changeSessionId()` 防会话固定、`web.xml` 会话与 Cookie 配置（空闲 30 分钟、`HttpOnly`、Tomcat `SameSite=Lax`）、登录 5 次失败锁 15 分钟（SRS §4.1.2）。
@@ -131,7 +130,6 @@
   - `role` W、`permission` W、`role_permission` W（所有者，V1；运行时只读，权限切面读取；G 的 #36/#37 也读）；
   - `user` W（所有者；注册只建 `EDITOR`、登录、管理员种子；G 的用户管理经 B 的 `UserService` 写 `status`/`role_id`）；
   - `login_throttle` W（所有者；按登录名计数和锁定，不存在的登录名也计数，SRS §4.1.2）；
-  - 另有 `R__app_grants.sql` 的权限接触（`audit_log`、`sys_operation_log` 只能 INSERT/SELECT，INV-04 的落地），不计入表数。
   - 共 **5 张**（原来的 `article` R 来自归属拦截器，已随拦截器移给 F）。
 - **约束**：`security/` 不得依赖任何业务包（arch §3.1）。
 - **工作量**：约 8.5 人日（#36/#37 移出约 −1，归属 scope 与拦截器移出约 −1.5，手工装配 Spring 与自研拦截器约 +1），集中在 M0～M1，M3 之后主要做评审。
@@ -260,7 +258,7 @@
 | 人 | role | permission | role_permission | user | login_throttle | category | tag | article | article_tag | media_format | media_file | media_purge_job | reject_category | review_standard | audit_log | sys_operation_log | 合计 | 拥有的迁移 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | A | | | | | | R | R | R | R | R | R | | | | | | **6** | 无 |
-| B | **W** | **W** | **W** | **W** | **W** | | | | | | | | | | | | **5** | V1、V2、V3、R__ |
+| B | **W** | **W** | **W** | **W** | **W** | | | | | | | | | | | | **5** | V1、V2、V3 |
 | C | | | | R | | R | R | **W** | w | R | w | w | | | R | | **9** | V5、V11 |
 | D | | | | R | | R | R | w | R | | R | | **W** | **W** | w | | **9** | V8 |
 | E | | | | | | | | R/w | | **W** | **W** | **W** | | | w | | **5** | V7 |
@@ -269,7 +267,7 @@
 | H | | | | R | | | | R | | | | | R | R | **W** | **W** | **6** | V9、V10 |
 
 - 每人真实读写的表都 ≥ 3 张；每张表只有一个所有者（W）。G 改 `article` 状态列经 C 的 `ArticleRepository.transition*` 方法，记为 w，`article` 的所有者是 C。
-- `sys_operation_log` 只由 H 的切面写，其他人只在 Controller 方法上加 `@OperationLog`，不计入表数。`R__app_grants` 的权限接触也不计入。
+- `sys_operation_log` 只由 H 的切面写，其他人只在 Controller 方法上加 `@OperationLog`，不计入表数。
 
 ### 2.3 接口覆盖核对（44 / 44）
 
@@ -287,9 +285,9 @@
 
 ### 2.4 共享骨架的归属与顺序（M0）
 
-> **M0 最小骨架合入（2026-11-23 定）**：B 的第一个 PR 只做最小可运行骨架，**先合入 `main`**，验收四条：① WAR 能在 Tomcat 10.1 上启动；② `DataSource` 能连上 MySQL；③ Flyway Bean 在启动时执行迁移（至少跑通 `V1`）；④ 有一个健康检查接口 `GET /api/health` 返回 200。合入后其他人立即在这套骨架上并行开工（各表迁移、`common/`、各自模块）；`AuthInterceptor`、`CsrfInterceptor`、权限切面、操作日志切面和归属 scope 都放到 M1，不卡 M0。`/api/health` 只是 M0 冒烟用，不计入 44 个接口；进入 M1 前由 B 删除，或由 A 在 api-spec 登记后加进认证与权限覆盖检查的白名单。
+> **M0 最小骨架合入（2026-11-23 定）**：B 的第一个 PR 只做最小可运行骨架，**先合入 `main`**，验收四条：① WAR 能在 Tomcat 10.1 上启动；② `DataSource` 能连上 MySQL；③ Flyway Bean 在启动时执行迁移（至少跑通 `V1`）；④ 有一个健康检查接口 `GET /api/health` 返回 200。合入后其他人立即在这套骨架上并行开工（各表迁移、`common/`、各自模块）；`AuthInterceptor`、`CsrfInterceptor`、权限切面、操作日志切面和归属 scope 都放到 M1，不卡 M0。`GET /api/health` 为匿名健康检查，不计入 44 个接口，登记在 api-spec 与认证、权限覆盖检查的白名单中。
 
-1. **B**：`pom.xml` 定版（`packaging = war`；Spring Framework 6.2、MyBatis-Plus 非 Boot 依赖、Flyway、MySQL 驱动、HikariCP、`spring-security-crypto`；**不引入任何 `spring-boot-*` 与 `spring-security-web` / `-config`**；版本号见 arch §9.3）、包根 `com.cmsteamwork.cms` 和 arch §3.1 的空包、`web.xml` 与 `AppConfig` 及各配置类骨架（arch §2.10）、`application.properties`（`cms.storage.root`、`cms.publish.scan-interval`）、Flyway Bean、迁移账号和应用账号分离、`GET /api/health`、Tomcat 10.1 本地运行说明。**这一步就是上面的最小骨架，先合入**；拦截器（`AuthInterceptor` 401、`CsrfInterceptor` 403）放到 M1。
+1. **B**：`pom.xml` 定版（`packaging = war`；Spring Framework 6.2、MyBatis-Plus 非 Boot 依赖、Flyway、MySQL 驱动、HikariCP、`spring-security-crypto`；**不引入任何 `spring-boot-*` 与 `spring-security-web` / `-config`**；版本号见 arch §9.3）、包根 `com.cmsteamwork.cms` 和 arch §3.1 的空包、`web.xml` 与 `AppConfig` 及各配置类骨架（arch §2.10）、`application.properties`（`cms.storage.root`、`cms.publish.scan-interval`）、Flyway Bean、单一 `DataSource`（与应用共用）、`GET /api/health`、Tomcat 10.1 本地运行说明。**这一步就是上面的最小骨架，先合入**；拦截器（`AuthInterceptor` 401、`CsrfInterceptor` 403）放到 M1。
 2. **H**（和 1 并行）：`common/` 全部，内容见 §2.1 H。
 3. **各表所有者**（和 1、2 并行）：核对 `doc/db/schema.md` 里本表的规格（有异议提 Issue，A 决定），然后按 §1.3 的顺序写 `V1`～`V11`。参考 DDL 已在本地 MySQL 8.4.6 空库跑通（52 项正反例，schema 附录 A.1），可以直接拆用。
 4. **B**：RBAC 三表、MP 自动填充与逻辑删除验证（`delval = "id"`）、`@RequiresPermission` 注解定义；随后（M1）`security/` 权限切面与启动检查。scope 和归属拦截器由 F 在 M1 完成，端口接口先合入，C 再实现它。
@@ -364,7 +362,7 @@
 7. 表结构的变更由所有者执行（§1.3）。
 8. **（v2.6）每个 Controller 方法都要有 `@RequiresPermission`，或者在 B 维护的白名单里**（匿名入口、只需登录的入口）；否则应用启动失败（`PermissionCoverageChecker`）。不要在 Service 里自己判断角色，也不要用 `@PreAuthorize`（D2）。
 9. **（v2.6）写接口在 Controller 方法上加 `@OperationLog`**；不要在业务代码里直接写 `sys_operation_log`。文章业务留痕仍走 `AuditWriter`，两者不能互相替代（D8）。
-10. **（v2.6）`user`、`category`、`tag`、`article` 只能逻辑删除**，应用账号没有它们的 `DELETE` 权限；查询依赖 MP `@TableLogic` 自动加 `deleted = 0`，手写 XML 必须自己加。
+10. **（v2.6）`user`、`category`、`tag`、`article` 只能逻辑删除**（`user` 不可删除，只能停用），对应 Service 不提供物理删除方法；查询依赖 MP `@TableLogic` 自动加 `deleted = 0`，手写 XML 必须自己加。
 
 ### 3.6 接口契约变更流程
 - `api-spec.md` 和 `openapi.yaml` 是唯一的契约，**只能通过 docs PR 修改，A 批准后才能合并**。
@@ -400,7 +398,7 @@
 
 | 里程碑 | 内容 | 负责人 | 前置 |
 |---|---|---|---|
-| **M0 骨架** | **第一步（B，M0 最小骨架合入）**：最小可运行骨架——WAR 在 Tomcat 10.1 启动、`DataSource` 连上 MySQL、Flyway Bean 启动时迁移、`GET /api/health` 返回 200（§2.4）。合入后并行：工程其余配置、双账号、MP 插件与自动填充、`deleted` 验证（B）；`common/` + `@RequiresPermission`/`@OperationLog` 两个注解定义（H、B）；16 张表的迁移 V1～V11、`R__app_grants`（各表所有者）。拦截器与切面不在 M0 | B、H、各表所有者 | 表规格已定（`doc/db/schema.md` v2，2026-11-23） |
+| **M0 骨架** | **第一步（B，M0 最小骨架合入）**：最小可运行骨架——WAR 在 Tomcat 10.1 启动、`DataSource` 连上 MySQL、Flyway Bean 启动时迁移、`GET /api/health` 返回 200（§2.4）。合入后并行：工程其余配置、MP 插件与自动填充、`deleted` 验证（B）；`common/` + `@RequiresPermission`/`@OperationLog` 两个注解定义（H、B）；16 张表的迁移 V1～V11（各表所有者）。拦截器与切面不在 M0 | B、H、各表所有者 | 表规格已定（`doc/db/schema.md` v2，2026-11-23） |
 | **M1 认证 + 权限 + 分类标签 + 日志** | #1～#5 与登录、CSRF 拦截器（B）；权限切面与启动检查（B）；scope、归属拦截器（F）；两级分类与标签 #20～#27、#38/#39；操作日志切面与 #44；`AuditWriter` | B、F、H | M0 |
 | **M2 文章 + 媒体 + 用户管理** | #6～#10、#42（含逻辑删除、多维检索）；#28/#29/#43、`MediaRefService`；`ContentValidator`；状态机骨架和 `allowedActions`；用户管理 #33～#35、角色与权限点 #36/#37 | C、E、G | M1（切面、`TaxonomyService`、`AuditWriter`） |
 | **M3 审核 + 发布** | #11～#13；#14～#18（含立即发布）、批量 #40/#41；到期发布任务 | G、D、E | M2 |

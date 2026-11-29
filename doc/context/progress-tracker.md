@@ -86,21 +86,23 @@
 
 **2026-11-23 SRS v2.6 补齐课程评分项**（PR #8 追加提交；A 批准方案，D1～D12 全部按推荐）
 - SRS：RBAC（`role`/`permission`/`role_permission`，27 个权限点，一人一角色 `user.role_id`）、用户管理（启停、分配角色，至少一个启用管理员）、`@RequiresPermission` AOP 权限闸（仍统一 404）、`@OperationLog` + `sys_operation_log`、两级分类（排序、启停）、批量审核通过 / 下架 / 删除草稿（≤ 50，逐条独立事务）、文章 / 分类 / 标签逻辑删除、多字段排序白名单、MP 自动填充、媒体下载 #43（实验二延续）；90 条业务规则（14 组）、48 条功能需求（本期 46）、33 条越权与边界用例
-- 表结构 v2：16 张表、迁移重排为 V1～V11 + `R__app_grants`；MySQL 8.4.6 空库重跑 51 项正反例全部通过（schema 附录 A.1；2026-11-23 修订 `ck_oplog_error` 后重跑 52 项，全部通过）
+- 表结构 v2：16 张表、迁移重排为 V1～V11；MySQL 8.4.6 空库重跑 51 项正反例全部通过（schema 附录 A.1；2026-11-23 修订 `ck_oplog_error` 后重跑 52 项，全部通过）
 - 接口 v0.2：44 个接口（新增 #33～#44），11 处已有接口改动，7 个新错误码；`openapi.yaml` 经 Redocly lint 通过
 - 架构：权限闸改为 AOP 切面、切面顺序（日志 `@Order(1)` 在外）、批量事务边界、系统架构图与鉴权链 mermaid
 - 分工：每人表数 A6 B6 C9 D9 E5 F4 G7 H6；B 权限切面 + RBAC、H 日志切面、G 用户管理；后端 PR 改 merge commit（D9）；新增 `doc/ai-log/` 过程记录规范与 `doc/design/README.md` 图清单
 
 **2026-11-23 表结构定稿（折中版，v1，已被 v2 取代）** —— `doc/db/schema.md` + `doc/db/schema-reference.sql`
 - 12 张表：`user`、`login_throttle`、`category`、`tag`、`article`、`article_tag`、`media_format`、`media_file`、`media_purge_job`、`reject_category`、`review_standard`、`audit_log`；按 BCNF 论证，保留 4 处受控冗余并写明理由
-- 在本地 MySQL 8.4.6 上验证：V1～V9 与 `R__app_grants` 全部执行成功；49 条应被拒绝的写入全部被拒；6 条"库里放行、靠服务层挡"的写入按设计放行
+- 在本地 MySQL 8.4.6 上验证：V1～V9 全部执行成功；49 条应被拒绝的写入全部被拒；6 条"库里放行、靠服务层挡"的写入按设计放行
 - api-spec §16 #2、#3、#7、#11、#14 与 §15 冲突 9 结案；新增错误码 `409 40907 VERSION_CONFLICT`
 
 ## In Progress
 
 **PR #8（SRS v2.6 与 16 表设计）待审核合并**。
 
-**接口草案待团队确认**：`api-spec.md` §16 共 17 个问题，1、2、3、4、7、9、11、12、14 已决，其余维持暂定处理（#17 是 v2.6 新增：AOP 权限闸后格式 400 先于 404）；后端代码尚未开始。
+**接口草案待团队确认**：`api-spec.md` §16 共 17 个问题，1、2、3、4、7、9、11、12、14 已决，其余维持暂定处理（#17 是 v2.6 新增：AOP 权限闸后格式 400 先于 404）。
+
+**PR #10 待审**：B 组提交 M0 工程骨架、认证 #1～#5 与 RBAC。健康检查已在 API 规格和 OpenAPI 登记。注册与登录支持完整的 8～64 个 Unicode 码点密码，兼容已有 BCrypt 哈希。
 
 **A 待办（v2.6）**：亲自改写 SRS v2.6 新增章节并填写 `doc/ai-log/A/00-前期文档与前端说明.md`；跟老师确认技术栈名称（D12）。
 
@@ -110,7 +112,7 @@
 
 ## Next Up
 
-1. 后端 M0：工程骨架、`common/` 与两个注解、V1～V11 与 `R__app_grants`、MP `delval = "id"` 验证（`team-division.md` §2.4、§4）
+1. 后端 M0：工程骨架、`common/` 与两个注解、V1～V11、MP `delval = "id"` 验证（`team-division.md` §2.4、§4）
 2. §16 剩余暂定项（#5、#6、#8、#10、#13、#15、#16）按暂定处理实现，有异议再开 Issue
 3. 补 `doc/context/ui-context.md`、`code-standards.md`、`ai-workflow-rules.md`（CLAUDE.md 清单里仍指向它们，且路径过时）
 4. 测试补齐（M5，暂缓）：越权用例、Testcontainers、源码扫描
@@ -168,10 +170,10 @@
 否决 Quartz 与任何"发布任务表"——那会引入第二处任务状态来源，"任务已完成但文章未发布"这类不一致没有业务含义，只会制造排查成本。
 
 **部分不变量不靠代码自觉，而是降级为结构约束**（本项目最有分量的一组决策）：
-- `audit_log` 只增不改不删 → 降级为 **MySQL 表级权限**，应用账号只有 `INSERT`/`SELECT`。只靠"我们没写删除接口"的话，下次有人为了排查问题手写一条 SQL、或加个批量维护接口，约束就没了。
-- 仅"无留痕的草稿"可删 → v2.5 降级为 **`audit_log.article_id` 外键 `ON DELETE RESTRICT`**；**v2.6 改为逻辑删除后外键不再起作用**，改由 Service 显式 `NOT EXISTS` 检查 + `ck_article_deleted`（只有草稿能被标记删除）+ 应用账号没有 `article` 的 `DELETE` 权限兜底。
+- `audit_log` 只增不改不删 → 由 Service 层保证：`audit/` 包不对外提供 UPDATE / DELETE 方法，集成测试在 Service / Mapper 层断言。
+- 仅"无留痕的草稿"可删 → v2.5 降级为 **`audit_log.article_id` 外键 `ON DELETE RESTRICT`**；**v2.6 改为逻辑删除后外键不再起作用**，改由 Service 显式 `NOT EXISTS` 检查 + `ck_article_deleted`（只有草稿能被标记删除）；对应 Service 不提供物理删除方法。
 - `audit_log` 操作人双主体 → 降级为 **CHECK `(actor_type='USER') = (actor_id IS NOT NULL) AND (actor_type='SYSTEM') = (action='AUTO_PUBLISH')`**。外键 `RESTRICT` 的连带结论：只要一个账号还留着任何一条留痕就删不掉 ⇒ 将来实现「账号停用」只有停用一条路，删账号在结构上不可行。这不是新加的规则，是外键自带的。
-- 越权测试跑 **Testcontainers 真 MySQL**，不用 H2——表级权限、`ON DELETE RESTRICT`、窗口函数这三样 H2 都不完整实现，在 H2 上跑通证明不了任何事。（选型不变；2026-11-23 起测试整体暂缓到 M5。）
+- 越权测试跑 **Testcontainers 真 MySQL**，不用 H2——CHECK 约束、`ON DELETE RESTRICT`、窗口函数这三样 H2 都不完整实现，在 H2 上跑通证明不了任何事。（选型不变；2026-11-23 起测试整体暂缓到 M5。）
 
 **表结构：16 张表按 BCNF 定稿，约束分两层**（2026-11-23，A 批准折中版 12 张，同日 v2.6 扩为 16 张：RBAC 三表 + `sys_operation_log`；详见 `doc/db/schema.md` §0、§12）。
 - 采用：登录失败计数单独建 `login_throttle`（不存在的登录名也要计数，不能挂 `user` 外键）；`media_format` 字典消除 MIME 的传递依赖；驳回类别与审核标准版本建字典表（审核标准从配置项改为表）；枚举存英文代码，不做中英映射；去掉 `article.submitted_at`（由提交留痕派生）；`article.version` 乐观锁 + `expected_version`。
