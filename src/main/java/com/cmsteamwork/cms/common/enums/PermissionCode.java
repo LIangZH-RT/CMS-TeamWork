@@ -11,7 +11,7 @@ import com.baomidou.mybatisplus.annotation.EnumValue;
  *       {@code PermissionCoverageChecker} / {@code PermissionCode.from} 会直接失败，
  *       而不是变成“这个接口谁都进不去”的线上事故；</li>
  *   <li>{@code permission} 表的 {@code code} 列与这里的 {@link #code()} 逐字对应，
- *       迁移 V1 的 27 行种子就是这张表的镜像（应用账号对该表只有 SELECT）。</li>
+ *       迁移 V1 的 27 行种子就是这张表的镜像（运行期只读，只有迁移能写）。</li>
  * </ul>
  */
 public enum PermissionCode {

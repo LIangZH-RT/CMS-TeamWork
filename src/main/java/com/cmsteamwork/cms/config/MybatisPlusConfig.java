@@ -25,7 +25,7 @@ import java.io.IOException;
  * MyBatis-Plus 手工装配（B 负责，architecture.md §2.10）。
  *
  * <p>没有 Spring Boot 的 starter，{@link SqlSessionFactory} 必须自己声明：
- * 数据源取应用账号、插件链与 {@link GlobalConfig} 由本类提供、
+ * 数据源取 {@link DataSourceConfig} 里那个唯一的数据源、插件链与 {@link GlobalConfig} 由本类提供、
  * {@code @MapperScan} 只注册带 {@link Mapper} 注解的接口（避免把普通接口误注册成 Mapper）。
  *
  * <p>{@code @DependsOn("flyway")}：先迁移、后建会话工厂（arch §2.10 Flyway 条），

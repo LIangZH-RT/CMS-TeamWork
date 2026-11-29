@@ -1,7 +1,6 @@
 package com.cmsteamwork.cms.config;
 
 import com.zaxxer.hikari.HikariDataSource;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -12,19 +11,26 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
 import javax.sql.DataSource;
 
 /**
- * 数据源与事务（B 负责，architecture.md §2.10“配置类”条、schema.md §8 执行方式）。
+ * 数据源与事务（B 负责，architecture.md §2.10“配置类”条）。
  *
- * <p><b>两个账号，物理隔离</b>：
+ * <p><b>单一数据源</b>：Flyway 与应用共用同一个连接池、同一个数据库账号。
+ *
+ * <p>这里在 2026-11-29 做过一次简化，原因记在此处以免日后被“优化”回去：
+ * 本项目没有公共数据库，每个人在本机用自己的库开发，通常是 root。
+ * 原来那套「迁移账号 cms_migrate + 应用账号 cms_app + R__app_grants.sql 精确授权」
+ * 是为“应用账号拿不到 DELETE、改不了 RBAC”准备的，代价是要维护两套账号、一个授权脚本，
+ * 而收益只有在“真的有一个共享库、且有人能用 root 绕过”时才成立。
+ * 现在这层收益不存在，因此：
  * <ul>
- *   <li>{@code migrationDataSource} —— 迁移账号，持有 DDL 与 GRANT 权限，<b>只被 Flyway 使用</b>，
- *       应用运行期不会拿它执行任何 SQL；</li>
- *   <li>{@code dataSource}（{@code @Primary}）—— 应用账号，只有
- *       {@code R__app_grants.sql} 授予的 DML 权限，所以“留痕不可删、账号不可删”是数据库层面的事实
- *       （INV-04、BR-AUDIT-001、BR-USER-002）。</li>
+ *   <li>删掉 {@code migrationDataSource} 与 {@code R__app_grants.sql}；</li>
+ *   <li>原来由数据库权限兜底的三条约束（留痕只增不改、RBAC 运行时只读、
+ *       逻辑删除表没有 DELETE）改由 <b>Service 层</b>保证；</li>
+ *   <li>偏离已记入 {@code doc/context/architecture.md} 与 {@code doc/context/progress-tracker.md}（由 A 维护）。</li>
  * </ul>
  *
- * <p><b>口令来源</b>：全部来自系统环境变量（{@code CMS_DB_APP_PASSWORD} / {@code CMS_DB_MIGRATE_PASSWORD}），
- * 本类不读任何硬编码口令；未设置时启动即失败并给出明确提示，避免用空口令连上一个意外的库。
+ * <p><b>口令来源</b>：系统环境变量 {@code CMS_DB_USER} / {@code CMS_DB_PASSWORD}，
+ * 本类不读任何硬编码口令；口令为空时启动即失败并给出明确提示，
+ * 避免用空口令连上一个意料之外的库。
  */
 @Configuration
 @EnableTransactionManagement
@@ -36,17 +42,11 @@ public class DataSourceConfig {
     @Value("${cms.db.url}")
     private String jdbcUrl;
 
-    @Value("${cms.db.app.username}")
-    private String appUsername;
+    @Value("${cms.db.username}")
+    private String username;
 
-    @Value("${cms.db.app.password:}")
-    private String appPassword;
-
-    @Value("${cms.db.migrate.username}")
-    private String migrateUsername;
-
-    @Value("${cms.db.migrate.password:}")
-    private String migratePassword;
+    @Value("${cms.db.password:}")
+    private String password;
 
     @Value("${cms.db.pool.maximum-pool-size:10}")
     private int maximumPoolSize;
@@ -57,52 +57,37 @@ public class DataSourceConfig {
     @Value("${cms.db.pool.connection-timeout-ms:10000}")
     private long connectionTimeoutMs;
 
-    /**
-     * 迁移账号的数据源（Flyway 专用）。刻意<b>不加</b> {@code @Primary}：
-     * 业务代码拿到的一定是应用账号，不可能误用迁移账号绕过权限约束。
-     */
-    @Bean(name = "migrationDataSource", destroyMethod = "close")
-    public HikariDataSource migrationDataSource() {
-        return build("cms-migration", "CMS_DB_MIGRATE_USER", "CMS_DB_MIGRATE_PASSWORD", migrateUsername, migratePassword);
-    }
-
-    /** 应用账号的数据源，也是业务代码唯一可见的数据源。 */
+    /** 唯一的数据源：业务代码与 Flyway 都用它。 */
     @Bean(name = "dataSource", destroyMethod = "close")
     @Primary
     public HikariDataSource dataSource() {
-        return build("cms-app", "CMS_DB_APP_USER", "CMS_DB_APP_PASSWORD", appUsername, appPassword);
-    }
-
-    @Bean
-    @Primary
-    public DataSourceTransactionManager transactionManager(@Qualifier("dataSource") DataSource dataSource) {
-        DataSourceTransactionManager manager = new DataSourceTransactionManager();
-        manager.setDataSource(dataSource);
-        return manager;
-    }
-
-    private HikariDataSource build(String poolName, String userEnvName, String passwordEnvName,
-                                   String username, String password) {
         if (password == null || password.isBlank()) {
             throw new IllegalStateException(
-                    "数据库口令未配置：环境变量 " + passwordEnvName + " 为空。"
-                            + "请先设置该环境变量（数据库登录信息只允许来自系统环境变量，不得写进 application.properties）。"
-                            + "初始化脚本见 scripts/mysql/bootstrap-db.sql，说明见 doc/be/b-auth-runbook.md。");
+                    "数据库口令未配置：环境变量 CMS_DB_PASSWORD 为空。"
+                            + "数据库登录信息只允许来自系统环境变量，不得写进 application.properties。"
+                            + "建库脚本见 scripts/mysql/bootstrap-db.ps1，说明见 doc/be/b-auth-runbook.md。");
         }
         HikariDataSource dataSource = new HikariDataSource();
-        dataSource.setPoolName(poolName);
+        dataSource.setPoolName("cms");
         dataSource.setJdbcUrl(jdbcUrl);
         dataSource.setUsername(username);
         dataSource.setPassword(password);
         // 显式声明驱动类：部署在 Tomcat 里时，驱动 jar 位于 WEB-INF/lib，
         // DriverManager 的 ServiceLoader 扫描看不到它（那是系统类加载器的范围），
         // 不写这一行 Flyway / Hikari 会报 “No suitable driver”。
-        // 指定类名后 Hikari 会 Class.forName，驱动的静态块把自身注册进 DriverManager。
         dataSource.setDriverClassName(DB_DRIVER_CLASS);
         dataSource.setMaximumPoolSize(maximumPoolSize);
         dataSource.setMinimumIdle(minimumIdle);
         dataSource.setConnectionTimeout(connectionTimeoutMs);
         dataSource.setAutoCommit(true);
         return dataSource;
+    }
+
+    @Bean
+    @Primary
+    public DataSourceTransactionManager transactionManager(DataSource dataSource) {
+        DataSourceTransactionManager manager = new DataSourceTransactionManager();
+        manager.setDataSource(dataSource);
+        return manager;
     }
 }

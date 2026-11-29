@@ -11,7 +11,7 @@ import java.time.LocalDateTime;
  * 角色实体（<b>表所有者 B</b>，schema.md §4.0）。
  *
  * <p>本期内置 {@code EDITOR} / {@code ADMIN} 两行，只由迁移 V1 写入；
- * 应用账号对 {@code role} 只有 {@code SELECT}（BR-RBAC-002），所以这里<b>不会有</b>写方法。
+ * 运行期只读（BR-RBAC-002）：只有迁移能写，所以这里<b>不会有</b>写方法。
  */
 @TableName("role")
 public class RoleEntity {

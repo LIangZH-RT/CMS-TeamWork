@@ -9,7 +9,7 @@ import com.cmsteamwork.cms.common.enums.PermissionCode;
  * 权限点实体（<b>表所有者 B</b>，schema.md §4.0）。
  *
  * <p>{@code permission} 表运行时只读（BR-RBAC-002）：27 行种子由迁移 V1 写入，
- * 应用账号只有 {@code SELECT}。要改权限点清单只能新增迁移，不能在运行时改。
+ * 运行期只读（只有迁移能写）。要改权限点清单只能新增迁移，不能在运行时改。
  */
 @TableName("permission")
 public class PermissionEntity {

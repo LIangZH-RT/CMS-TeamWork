@@ -1,14 +1,11 @@
 package com.cmsteamwork.cms.config;
 
 import org.flywaydb.core.Flyway;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import javax.sql.DataSource;
-import java.util.HashMap;
-import java.util.Map;
 
 /**
  * Flyway 装配（B 负责，architecture.md §2.10 Flyway 条、schema.md §8）。
@@ -17,12 +14,9 @@ import java.util.Map;
  * 并用 {@code initMethod = "migrate"} 在容器启动时执行迁移，
  * 而不是靠 CLI 或 mvn 插件。<b>数据库结构只有这一条产生路径</b>，禁止手工改表（AGENTS.md §9）。
  *
- * <p>两个关键点：
- * <ol>
- *   <li>迁移用<b>迁移账号</b>（DDL + GRANT），应用账号只拿 DML，见 {@link DataSourceConfig}；</li>
- *   <li>{@code R__app_grants.sql} 里的账号名、主机、schema 名用<b>占位符</b>传入，
- *       换机器只改环境变量，不动脚本。</li>
- * </ol>
+ * <p>迁移使用与应用<b>相同</b>的数据源与账号：本机开发库没有“迁移账号 / 应用账号”的区分
+ * （见 {@link DataSourceConfig} 的类注释）。因此这里也不再有占位符参数
+ * ——原来那套是为了给 {@code R__app_grants.sql} 传账号名用的。
  */
 @Configuration
 public class FlywayConfig {
@@ -30,25 +24,13 @@ public class FlywayConfig {
     @Value("${cms.db.schema}")
     private String schema;
 
-    @Value("${cms.db.app.username}")
-    private String appUser;
-
-    @Value("${cms.db.grant-host}")
-    private String appHost;
-
     @Bean(initMethod = "migrate")
-    public Flyway flyway(@Qualifier("migrationDataSource") DataSource migrationDataSource) {
-        Map<String, String> placeholders = new HashMap<>();
-        placeholders.put("appSchema", schema);
-        placeholders.put("appUser", appUser);
-        placeholders.put("appHost", appHost);
-
+    public Flyway flyway(DataSource dataSource) {
         return Flyway.configure()
-                .dataSource(migrationDataSource)
+                .dataSource(dataSource)
                 .schemas(schema)
                 .defaultSchema(schema)
                 .locations("classpath:db/migration")
-                .placeholders(placeholders)
                 .validateMigrationNaming(true)
                 .baselineOnMigrate(false)
                 .load();
