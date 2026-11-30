@@ -105,16 +105,16 @@
 > 工作量是粗估的「人日」，不含测试，仅用于平衡负载。
 
 #### A：统筹 + 全部前端 + 公开读接口（轻量后端）
-- **前端**：`web/` 全部，包括公开前台、登录注册、编辑端、管理端，以及从 mock 切到真实后端的联调。
+- **前端**：`web/` 全部，包括公开前台、登录注册、编辑端、管理端，以及从 mock 切到真实后端的联调。**前端页面已随 PR #6/#7/#9 合入并完成 v2.6 契约跟随**（权限点驱动菜单、分类树、批量按钮、用户 / 角色权限 / 操作日志页、下载按钮、`sort=字段,方向`、`keyword`、`expected_version`）；**尚未与真实后端联调**，目前只对过契约 mock。
 - **后端包**：`publicapi/`（只读），另加 `article/` 里的计数查询。
 - **接口**：#30 `GET /api/public/articles`（含 `with_facets`、`q`），#31 `GET /api/public/articles/{id}`，#32 `GET /api/articles/counts`。
 - **需求**：FR-PUBLIC-001/002、INV-10、BR-SEARCH-003/005、api-spec §6.9、§11、§15 冲突 7/10。
 - **表**：`article` R，`category` R，`tag` R，`article_tag` R（交集筛选、facets），`media_file` R、`media_format` R（拼封面和音频的 `MediaRef`），共 **6 张**。
 - **约束**：`publicapi/` 只有 SELECT，不能被任何后台包依赖（arch §3.1、§3.4）。#32 必须复用 C 的 `ArticleFilter` 条件构造，和 #6 用同一套归属过滤（api-spec §6.9、X-ISO-03）。
 - **其他职责**：接口契约负责人（`api-spec.md`、`openapi.yaml` 只有 A 能批准变更）、合并审核人、里程碑验收；**集成**：ApiFox 全量用例、设计图汇总（系统架构图、E-R 图，见 `doc/design/README.md`）、结题报告汇总。
-- **v2.6 前端跟进**（A 自己排期，api-spec §17）：#5 的权限列表驱动菜单、分类树、批量操作按钮、用户管理页、操作日志页、媒体下载按钮；#6 排序参数改为 `字段,方向`。
-- **A 自己的后端 PR 由谁审**：**C**（文章读模型和 `ArticleFilter` 的所有者）必审；涉及 `PUBLIC` scope 的部分再加 **B**。A 不能自己批准自己的 PR，要拿到同伴的 Approve 才能合并。
-- **后端工作量**：约 3～4 人日。
+- **v2.6 前端跟进**（A 自己排期，api-spec §17）：已随 PR #9 落地，见上条。剩余一处契约收口：`facets.categories` 在 api-spec §11.1/§17 写的是「带 `children` 的分类树」，而 §4.14 的 `PublicFacets` 与 `openapi.yaml` 是扁平 `CategoryBrief[]`，前端按扁平实现——由 A 定案后改文档。
+- **A 自己的后端 PR 由谁审**：**C**（文章读模型和 `ArticleFilter` 的所有者）必审；涉及 `PUBLIC` scope 的部分**再加 B 与 F**（B 管拦截器注册顺序与权限集，F 是 `ArticleScopeBinder` 与归属拦截器的所有者；§3.4 审核人表里 A 那一行只写了 F，以本行为准）。A 不能自己批准自己的 PR，要拿到同伴的 Approve 才能合并。
+- **后端工作量**：约 3～4 人日。**依赖**：F 的 `ArticleScopeBinder`（`/api/public/**` 的 `status = 'PUBLISHED'` 强制条件）与 C 的 `ArticleFilter`；`publicapi/`、`article/` 目前都是空包，故 A 的后端排在 M4。
 
 #### B：M0 工程骨架 + 认证 + RBAC + 权限切面
 - **包**：`config/`、`auth/`、`security/`，以及工程本身（`pom.xml` 定版、`packaging = war`、`web.xml`、`AppConfig` 与各配置类骨架、`application.properties`、Flyway Bean、单一 `DataSource`；arch §2.10）。
@@ -289,7 +289,7 @@
 
 1. **B**：`pom.xml` 定版（`packaging = war`；Spring Framework 6.2、MyBatis-Plus 非 Boot 依赖、Flyway、MySQL 驱动、HikariCP、`spring-security-crypto`；**不引入任何 `spring-boot-*` 与 `spring-security-web` / `-config`**；版本号见 arch §9.3）、包根 `com.cmsteamwork.cms` 和 arch §3.1 的空包、`web.xml` 与 `AppConfig` 及各配置类骨架（arch §2.10）、`application.properties`（`cms.storage.root`、`cms.publish.scan-interval`）、Flyway Bean、单一 `DataSource`（与应用共用）、`GET /api/health`、Tomcat 10.1 本地运行说明。**这一步就是上面的最小骨架，先合入**；拦截器（`AuthInterceptor` 401、`CsrfInterceptor` 403）放到 M1。
 2. **H**（和 1 并行）：`common/` 全部，内容见 §2.1 H。
-3. **各表所有者**（和 1、2 并行）：核对 `doc/db/schema.md` 里本表的规格（有异议提 Issue，A 决定），然后按 §1.3 的顺序写 `V1`～`V11`。参考 DDL 已在本地 MySQL 8.4.6 空库跑通（52 项正反例，schema 附录 A.1），可以直接拆用。
+3. **各表所有者**（和 1、2 并行）：核对表规格（有异议提 Issue，A 决定；规格文件 `doc/db/schema.md` 自 2026-11-24 起只保留在本地、不入库，向所有者索取），然后按 §1.3 的顺序写 `V1`～`V11`。参考 DDL 已在本地 MySQL 8.4.6 空库跑通，可以直接拆用。
 4. **B**：RBAC 三表、MP 自动填充与逻辑删除验证（`delval = "id"`）、`@RequiresPermission` 注解定义；随后（M1）`security/` 权限切面与启动检查。scope 和归属拦截器由 F 在 M1 完成，端口接口先合入，C 再实现它。
 5. **H**：`@OperationLog` 注解定义（M0，和 B 的注解一起合入，方便各人在 Controller 上先加注解）；`AuditWriter`，必须在 D、E、G 开工前合入。
 
@@ -341,7 +341,7 @@
 
 | 作者 | 同伴审核人 |
 |---|---|
-| A | C（涉及 `PUBLIC` scope 时加 F） |
+| A | C（涉及 `PUBLIC` scope 时加 B 与 F，见 §2.1 A 条） |
 | B | H（common 对接、两个切面的顺序）；闸门部分加 C |
 | C | G（状态机和 transition 共用 `ArticleRepository`） |
 | D | G |

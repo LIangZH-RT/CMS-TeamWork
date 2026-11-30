@@ -10,7 +10,7 @@
 - 一个 8 人团队的课程项目：**技术博客内容管理系统（CMS）**，前后端分离的单体应用。
 - 角色只有两个：**内容编辑**（写自己的文章、提交审核）与**管理员**（审核、下架、管理分类、管理用户）。权限用 RBAC 表达（`role`/`permission`/`role_permission`，27 个权限点，一人一角色，运行时只读）。博客前台匿名只读。
 - 核心卖点是**权限模型可被测试证明**：三道闸门（权限 / 归属 / 状态）、归属隔离、媒体单一出口、留痕只增不改。
-- 当前阶段：**设计已完成，后端即将进入 M0**。`web/` 已有博客前台与管理员后台（契约 mock 供数）；`src/` 还没有后端代码，`pom.xml` 只有 Java 21 编译配置，没有依赖。表结构为 16 张表（`doc/db/schema.md` v2），分工见 `doc/context/team-division.md`。
+- 当前阶段：**后端 M0 已完成、M1 进行中（PR #10，2026-11-29）；前端已完成（PR #6/#7/#9），尚未与真实后端联调**。`src/` 已有 M0 骨架、认证 #1～#5、RBAC 三表与 `@RequiresPermission` 权限切面；Flyway 迁移只有 `V1`～`V3`，`V4`～`V11` 由各表所有者补；`article/`、`taxonomy/`、`media/`、`audit/`、`publicapi/`、`task/`、`system/` 仍是空包。`web/` 由契约 mock 供数。表结构为 16 张表，分工见 `doc/context/team-division.md`；部署与验证步骤见 `doc/be/b-auth-runbook.md`。
 
 ## 2 文档地图与优先级
 

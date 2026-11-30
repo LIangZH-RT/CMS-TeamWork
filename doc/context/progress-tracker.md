@@ -8,9 +8,9 @@
 
 ## Current Phase
 
-**实现准备 —— 需求基线 v2.6（补齐课程评分项）、架构基线、接口草案 v0.2 与 16 张表的表结构已产出，即将进入后端 M0。**
+**后端 M0 已完成、M1 进行中（2026-11-29，PR #10 合入）；前端已完成（PR #6/#7/#9 合入），尚未与真实后端联调。**
 
-`src/` 仍为空：无后端代码。表结构为 16 张表（`doc/db/schema.md` v2，2026-11-23，PR #8 审核中），Flyway 迁移尚未写。`web/` 已有博客前台公开页（首页、分类页、搜索页、文章详情、统一 404）和管理员后台（PR #6、#7），开发期由契约 mock 供数，尚未对接真实后端。分工见 `doc/context/team-division.md`。
+`src/` 已有 B 的 M0 骨架与认证：WAR 在 Tomcat 10.1 启动、`DataSource` 连通、Flyway 启动时迁移、`GET /api/health`、`AuthInterceptor`（401）/ `CsrfInterceptor`（403）、认证 #1～#5、RBAC 三表与 `@RequiresPermission` 权限切面及启动覆盖检查。Flyway 迁移目前只有 `V1`～`V3`（`role`/`permission`/`role_permission`、`user`、`login_throttle`），`V4`～`V11` 由各表所有者补；`article/`、`taxonomy/`、`media/`、`audit/`、`publicapi/`、`task/`、`system/` 仍是空包。`web/` 前端已完成（公开前台、登录 / 注册、编辑端、管理端与用户 / 角色权限 / 操作日志页），开发期由契约 mock 供数。分工见 `doc/context/team-division.md`。
 
 **2026-09-29 方向调整：`CMS-SRS.md` 转为主文档。** 此前的方向是绕的——SRS 抬头写"导出版本、请勿直接修改，内容的唯一事实来源为 `doc/context/project-overview.md`"，而 project-overview 又反过来写"发生表述冲突时以 SRS 为准"。两头互相指认，谁也定不了谁是源。
 
@@ -18,7 +18,7 @@
 
 ## Current Goal
 
-按 `doc/context/team-division.md` 进入后端 M0：B 先合入 M0 最小骨架（WAR 在 Tomcat 10.1 启动、`DataSource` 连通、Flyway Bean 迁移、`GET /api/health`，architecture §2.10），之后其他人并行开工，登录与 CSRF 拦截器、两个切面和归属 scope（F）放到 M1；H 写 `common/`（含 Jackson、校验器与 404 映射）、各表所有者按 `doc/db/schema.md` 写 V1～V11。本阶段不安排测试。v2.6 新增章节由 A 用自己的话改写定稿（`doc/ai-log/README.md`）。
+按 `doc/context/team-division.md` §4 推进后端 M1～M4。M1 剩余：F 的归属 scope 与 `ArticleOwnershipInterceptor`（`WebMvcConfig` 里已留注册位置）、H 的 `AuditWriter` 与操作日志切面 / #44、F 的两级分类与标签 #20～#27/#38/#39；同时各表所有者补 `V4`～`V11`，H 的 `common/` 已完成、Jackson 与校验器已由 B 装配。M1 之后按 M2 文章与媒体、M3 审核与发布、M4 公开接口与联调推进。本阶段不安排测试（§3.7）。A 的 #30/#31/#32 排在 M4，依赖 F 的 scope 与 C 的 `ArticleFilter`；当前可做的是 M1 的前端联调（B 的 #1～#5 已在 `main`）与契约收口。v2.6 新增章节由 A 用自己的话改写定稿（`doc/ai-log/README.md`）。
 
 ## Completed
 
@@ -86,38 +86,39 @@
 
 **2026-11-23 SRS v2.6 补齐课程评分项**（PR #8 追加提交；A 批准方案，D1～D12 全部按推荐）
 - SRS：RBAC（`role`/`permission`/`role_permission`，27 个权限点，一人一角色 `user.role_id`）、用户管理（启停、分配角色，至少一个启用管理员）、`@RequiresPermission` AOP 权限闸（仍统一 404）、`@OperationLog` + `sys_operation_log`、两级分类（排序、启停）、批量审核通过 / 下架 / 删除草稿（≤ 50，逐条独立事务）、文章 / 分类 / 标签逻辑删除、多字段排序白名单、MP 自动填充、媒体下载 #43（实验二延续）；90 条业务规则（14 组）、48 条功能需求（本期 46）、33 条越权与边界用例
-- 表结构 v2：16 张表、迁移重排为 V1～V11；MySQL 8.4.6 空库重跑 51 项正反例全部通过（schema 附录 A.1；2026-11-23 修订 `ck_oplog_error` 后重跑 52 项，全部通过）
+- 表结构 v2：16 张表，迁移重排为 V1～V11。验证记录见 `doc/db/schema.md` 附录 A.1（该文件自 2026-11-24 起只保留在本地、不入库；仓库内可依据的是已合入的 `V1`～`V3` 与 `doc/db/schema.md` 的历史版本）。
 - 接口 v0.2：44 个接口（新增 #33～#44），11 处已有接口改动，7 个新错误码；`openapi.yaml` 经 Redocly lint 通过
 - 架构：权限闸改为 AOP 切面、切面顺序（日志 `@Order(1)` 在外）、批量事务边界、系统架构图与鉴权链 mermaid
 - 分工：每人表数 A6 B6 C9 D9 E5 F4 G7 H6；B 权限切面 + RBAC、H 日志切面、G 用户管理；后端 PR 改 merge commit（D9）；新增 `doc/ai-log/` 过程记录规范与 `doc/design/README.md` 图清单
 
 **2026-11-23 表结构定稿（折中版，v1，已被 v2 取代）** —— `doc/db/schema.md` + `doc/db/schema-reference.sql`
 - 12 张表：`user`、`login_throttle`、`category`、`tag`、`article`、`article_tag`、`media_format`、`media_file`、`media_purge_job`、`reject_category`、`review_standard`、`audit_log`；按 BCNF 论证，保留 4 处受控冗余并写明理由
-- 在本地 MySQL 8.4.6 上验证：V1～V9 全部执行成功；49 条应被拒绝的写入全部被拒；6 条"库里放行、靠服务层挡"的写入按设计放行
+- 在本地 MySQL 8.4.6 上验证：V1～V9 执行成功，结构约束验证见 `doc/db/schema.md` 附录 A.2（该文件只在本地，见上一条）。另有 6 条由 Service 校验的写入按设计被数据库接受。
 - api-spec §16 #2、#3、#7、#11、#14 与 §15 冲突 9 结案；新增错误码 `409 40907 VERSION_CONFLICT`
 
 ## In Progress
 
-**PR #8（SRS v2.6 与 16 表设计）待审核合并**。
+**后端 M0 与 M1 前半段已合入（PR #10，2026-11-29）**：B 的工程骨架、认证 #1～#5、RBAC 三表与 `@RequiresPermission` 权限切面及启动覆盖检查；`V1`～`V3` 已随 `main` 提供，`doc/be/b-auth-runbook.md` 记录了 18 项安全基线的验证结果。
 
 **接口草案待团队确认**：`api-spec.md` §16 共 17 个问题，1、2、3、4、7、9、11、12、14 已决，其余维持暂定处理（#17 是 v2.6 新增：AOP 权限闸后格式 400 先于 404）。
 
-**PR #10 待审**：B 组提交 M0 工程骨架、认证 #1～#5 与 RBAC。健康检查已在 API 规格和 OpenAPI 登记。注册与登录支持完整的 8～64 个 Unicode 码点密码，兼容已有 BCrypt 哈希。
+**A 的后端 #30/#31/#32 待 F 的 scope 与 C 的 `ArticleFilter`**：`publicapi/` 与 `article/` 仍是空包；`/api/public/**` 已在 B 的 `AuthzWhitelist` 登记为匿名入口，但 `ArticleScopeBinder`（`WebMvcConfig` 第 65 行 TODO(F)）尚未实现，公开接口的 `status = 'PUBLISHED'` 强制条件没有落点。
 
 **A 待办（v2.6）**：亲自改写 SRS v2.6 新增章节并填写 `doc/ai-log/A/00-前期文档与前端说明.md`；跟老师确认技术栈名称（D12）。
 
-**前端跟进契约变更（A）**：编辑页要在 #9 带上 `expected_version` 并处理 `40907`；mock 同步补 `version` 字段。v2.6 另需：#5 权限列表驱动菜单、分类树、批量操作按钮、用户管理页、操作日志页、下载按钮，#6 排序参数改为 `字段,方向`、`title` 改 `keyword`（api-spec §17）。
+**前端跟进契约变更（A）**：v2.6 的前端部分已随 PR #9 落地（权限点驱动菜单、分类树、批量操作按钮、用户管理页、操作日志页、下载按钮、`sort=字段,方向`、`title` → `keyword`、编辑页 `expected_version` 与 `40907`），但**只对过契约 mock**，真实接口尚未验证。仍欠一处契约收口：`api-spec.md` §11.1/§17 说 `facets.categories` 是「带 `children` 的分类树」，而 §4.14 的 `PublicFacets` 与 `openapi.yaml` 定义的是扁平 `CategoryBrief[]`（只有 `id`/`name`），前端按扁平实现——需 A 定案后改文档。
 
-**前台联调待后端**：博客前台目前只跑在契约 mock 上；C / E 交付公开接口（含 `with_facets`、`q`）后，按 `web/mock/handlers.test.js` 的用例对一遍真实接口。登录 / 注册页、编辑端由 A 接着做（2026-11-23 起前端全部归 A）。
+**联调待后端**：博客前台、登录 / 注册、编辑端与管理端都只跑在契约 mock 上。登录 / 注册 / CSRF / `#5` 权限点已可在 B 合入的 `main` 上联调；博客前台要等 A 的 #30/#31（依赖 F 的 scope 与 V4～V7 的表），编辑端要等 C，管理端要等 D/G/H。
 
 ## Next Up
 
-1. 后端 M0：工程骨架、`common/` 与两个注解、V1～V11、MP `delval = "id"` 验证（`team-division.md` §2.4、§4）
-2. §16 剩余暂定项（#5、#6、#8、#10、#13、#15、#16）按暂定处理实现，有异议再开 Issue
-3. 补 `doc/context/ui-context.md`、`code-standards.md`、`ai-workflow-rules.md`（CLAUDE.md 清单里仍指向它们，且路径过时）
-4. 测试补齐（M5，暂缓）：越权用例、Testcontainers、源码扫描
-5. 非功能需求（性能、并发、可用性、日志监控、定时扫描间隔与失败重试）—— 部分已在 SRS／architecture，仍可补独立小节
-6. 回补 `doc/reference/chatgpt-srs-conversation.md` —— **用户已表示暂不处理**
+1. 后端 M1：F 的归属 scope 与 `ArticleOwnershipInterceptor`、分类标签 #20～#27/#38/#39；H 的 `AuditWriter`、操作日志切面与 #44；各表所有者补 `V4`～`V11`（`team-division.md` §4）。MP `@TableLogic(delval = "id")` 的 M0 验证项**仍未见结论**：`src/` 里目前没有任何 `@TableLogic` 实体（`article`/`category`/`tag` 尚未建），要等 C、F 建实体时一并实测，不行就用 `setSql("deleted = id")`
+2. §16 剩余暂定项（#5、#6、#8、#10、#13、#15、#16）按暂定处理实现，有异议再开 Issue；#17（格式 400 先于权限 404）按暂定接受，A、B 在 M1 内确认
+3. 契约收口：`facets.categories` 树形 / 扁平的矛盾（§11.1、§17 对 §4.14、`openapi.yaml`），由 A 定案
+4. 补 `doc/context/ui-context.md`、`code-standards.md`、`ai-workflow-rules.md`（CLAUDE.md 清单里仍指向它们，且路径过时）
+5. 测试补齐（M5，暂缓）：越权用例、Testcontainers、源码扫描
+6. 非功能需求（性能、并发、可用性、日志监控、定时扫描间隔与失败重试）—— 部分已在 SRS／architecture，仍可补独立小节
+7. 回补 `doc/reference/chatgpt-srs-conversation.md` —— **用户已表示暂不处理**
 
 ## Open Questions
 
@@ -169,7 +170,7 @@
 每篇文章的发布是一条带完整条件的 UPDATE：`status='SCHEDULED' AND scheduled_publish_time<=now`（2026-11-16 已去掉 `published_at IS NULL`，见 architecture §6.1）。同周期防重复靠"本周期无到期发布留痕"，并由 `audit_log.related_approval_id` 唯一键兜底。整批使用**同一个** `now` 值（应用传入），不用 SQL `NOW()`。
 否决 Quartz 与任何"发布任务表"——那会引入第二处任务状态来源，"任务已完成但文章未发布"这类不一致没有业务含义，只会制造排查成本。
 
-**部分不变量不靠代码自觉，而是降级为结构约束**（本项目最有分量的一组决策）：
+**业务不变量与结构约束**
 - `audit_log` 只增不改不删 → 由 Service 层保证：`audit/` 包不对外提供 UPDATE / DELETE 方法，集成测试在 Service / Mapper 层断言。
 - 仅"无留痕的草稿"可删 → v2.5 降级为 **`audit_log.article_id` 外键 `ON DELETE RESTRICT`**；**v2.6 改为逻辑删除后外键不再起作用**，改由 Service 显式 `NOT EXISTS` 检查 + `ck_article_deleted`（只有草稿能被标记删除）；对应 Service 不提供物理删除方法。
 - `audit_log` 操作人双主体 → 降级为 **CHECK `(actor_type='USER') = (actor_id IS NOT NULL) AND (actor_type='SYSTEM') = (action='AUTO_PUBLISH')`**。外键 `RESTRICT` 的连带结论：只要一个账号还留着任何一条留痕就删不掉 ⇒ 将来实现「账号停用」只有停用一条路，删账号在结构上不可行。这不是新加的规则，是外键自带的。
@@ -210,14 +211,14 @@
 - **2026-09-29 10:44—10:48 仓库被清空**：交互式变基丢弃了当时含 `CMS-SRS.md` 与 project-overview.md 的那次提交，随后 `Revert "create project"` 撤销初始提交，`git ls-files` 归零，全部工作文件沦为未跟踪。**根因不是那次变基，而是此前所有工作文件从未被提交过**——git 只能恢复到"被提交过"的粒度。已恢复。
 - **同日另一处半成品改动**（`context/` 迁移 + 脚本被暂存删除），见 Completed。
 - 教训：接手时先看 `git status` 的**暂存区**（第一列的 `D`/`R`），不要只看工作区。
-- 该仓库**有远程** `origin`（`git@github.com:LIANGZH-RT/CMS-TeamWork.git`），但 `origin/main` 只停在初始提交，本地领先的提交都未推送，所以现在改写历史仍是安全的；**一旦推送，改写就变成需要强推（`--force-with-lease`）的操作**，本节的"安全"前提随之消失。另外 `.git` 在挂载点上不允许直接 unlink，删除 `index.lock` 或临时对象需先申请删除权限（本日提交时被 `index.lock` 卡过一次，已处理）。
+- 该仓库有远程 `origin`（`git@github.com:LIANGZH-RT/CMS-TeamWork.git`），且 `origin/main` 一直在被推送（2026-11-29 已合入 PR #10），**已推送的历史不得改写**；要改写只能 `--force-with-lease` 并事先通知协作者。下面这条"安全改写"的前提已经失效，保留作历史记录。另外 `.git` 在挂载点上不允许直接 unlink，删除 `index.lock` 或临时对象需先申请删除权限（本日提交时被 `index.lock` 卡过一次，已处理）。
 - 本文件**不记提交号**：本仓库历史会被变基／改写（2026-10-10 一次 `amend` 就把已写下的哈希作废了），哈希留不住，记了反而变成悬空引用。
 - 历史里那条 `Revert "create project"` 是事故残留，**不是有人故意清空项目**。
 
-**文件清单**：`CMS-SRS.md`（根目录，**唯一主文档**）；`AGENTS.md`；`doc/api/`（api-spec + openapi）；`doc/context/` 下 5 份（project-overview / architecture / progress-tracker / git-standards / team-division）；`doc/db/`（schema + schema-reference.sql）；`doc/ai-log/`（AI 过程记录）；`doc/design/README.md`（设计图清单）；`doc/design/traceability-check.py`（已暂停使用）；`doc/reference/chatgpt-srs-conversation.md`（**缺失**）。
+**文件清单**：`CMS-SRS.md`（根目录，**唯一主文档**）；`AGENTS.md`；`doc/api/`（api-spec + openapi）；`doc/context/` 下 5 份（project-overview / architecture / progress-tracker / git-standards / team-division）；`doc/be/b-auth-runbook.md`（B 的部署与验证手册）；`doc/frontend/`（后台实现与规划）；`doc/design/README.md`（图清单）；`doc/design/traceability-check.py`（已暂停使用）。**不入库、只在本地保留**（`.gitignore` 自 2026-11-24 起忽略）：`doc/db/`（schema + schema-reference.sql）、`doc/ai-log/`（AI 过程记录）、`doc/report/`（结题报告）；`doc/reference/chatgpt-srs-conversation.md`（**缺失**，见下）。
 已删除、不要再引用：`doc/requirements/*.md`、`doc/design/database-design.md`。
 
-**仍未恢复**：`doc/reference/chatgpt-srs-conversation.md`（需求原始输入归档，18 轮）。多个文档仍引用它，但它从未出现在任何一次提交历史里。它是"这条规则当初为什么这么定"的最终依据——缺了它，后续任何规则复核都只能靠现有文档自证，而现有文档自证恰恰是今天两处缺口得以长期存在的条件。**用户已表示暂不处理。**
+**仍未恢复**：`doc/reference/chatgpt-srs-conversation.md`（需求原始输入归档，18 轮）。多个文档仍引用它，但它从未出现在任何一次提交历史里，也不在 2026-11-24 那次「移出版本库」的清单里（当时移出的只有 `doc/db/`、`doc/ai-log/`、`doc/report/`）。它是"这条规则当初为什么这么定"的最终依据——缺了它，后续任何规则复核都只能靠现有文档自证，而现有文档自证恰恰是今天两处缺口得以长期存在的条件。**用户已表示暂不处理。**
 
 **v1 中被作废的结论（不要重新捡起）**：四级角色（访客/注册用户/编辑/管理员）→ 收缩为编辑+管理员两级；注册用户自助注册与投稿 → 取消；邮件验证与密码找回 → 取消（`MailSender` 抽象已于 2026-09-29 删除，注意它从来不是代码，仓库里没有一行邮件代码）；"审核通过即发布、无定时发布" → 改为按 `scheduled_publish_time` 自动发布并新增「待发布」状态。
 
