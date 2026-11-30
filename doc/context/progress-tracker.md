@@ -8,9 +8,9 @@
 
 ## Current Phase
 
-**后端 M0 已完成、M1 进行中（2026-11-29，PR #10 合入）；前端已完成（PR #6/#7/#9 合入），尚未与真实后端联调。**
+**后端 M0 已完成、M1 进行中（2026-11-29，PR #10 合入）；前端已完成（PR #6/#7/#9 合入），M1 认证链路已联调（2026-11-30）；16 张表的迁移 V4～V11 另在 `feat/be-db-migrations` 分支，待独立 PR 合入。**
 
-`src/` 已有 B 的 M0 骨架与认证：WAR 在 Tomcat 10.1 启动、`DataSource` 连通、Flyway 启动时迁移、`GET /api/health`、`AuthInterceptor`（401）/ `CsrfInterceptor`（403）、认证 #1～#5、RBAC 三表与 `@RequiresPermission` 权限切面及启动覆盖检查。Flyway 迁移目前只有 `V1`～`V3`（`role`/`permission`/`role_permission`、`user`、`login_throttle`），`V4`～`V11` 由各表所有者补；`article/`、`taxonomy/`、`media/`、`audit/`、`publicapi/`、`task/`、`system/` 仍是空包。`web/` 前端已完成（公开前台、登录 / 注册、编辑端、管理端与用户 / 角色权限 / 操作日志页），开发期由契约 mock 供数。分工见 `doc/context/team-division.md`。
+`src/` 已有 B 的 M0 骨架与认证：WAR 在 Tomcat 10.1 启动、`DataSource` 连通、Flyway 启动时迁移、`GET /api/health`、`AuthInterceptor`（401）/ `CsrfInterceptor`（403）、认证 #1～#5、RBAC 三表与 `@RequiresPermission` 权限切面及启动覆盖检查。Flyway 迁移在 `main` 上仍只有 `V1`～`V3`；`V4`～`V11` 由 A 代写并已在隔离实例上验证空库一次迁移到 v11（所有权仍归 F/C/E/D/H，口径见 `team-division.md` §2.4.1 所在分支），**合入前 `main` 上的业务表尚不存在**。`article/`、`taxonomy/`、`media/`、`audit/`、`publicapi/`、`task/`、`system/` 仍是空包，业务代码待各所有者实现。`web/` 前端已完成（公开前台、登录 / 注册、编辑端、管理端与用户 / 角色权限 / 操作日志页），并已跟随 v0.3 的树形 facets。分工见 `doc/context/team-division.md`。
 
 **2026-09-29 方向调整：`CMS-SRS.md` 转为主文档。** 此前的方向是绕的——SRS 抬头写"导出版本、请勿直接修改，内容的唯一事实来源为 `doc/context/project-overview.md`"，而 project-overview 又反过来写"发生表述冲突时以 SRS 为准"。两头互相指认，谁也定不了谁是源。
 
@@ -118,9 +118,9 @@
 
 ## Next Up
 
-1. 后端 M1：F 的归属 scope 与 `ArticleOwnershipInterceptor`、分类标签 #20～#27/#38/#39；H 的 `AuditWriter`、操作日志切面与 #44；各表所有者补 `V4`～`V11`（`team-division.md` §4）。MP `@TableLogic(delval = "id")` 的 M0 验证项**仍未见结论**：`src/` 里目前没有任何 `@TableLogic` 实体（`article`/`category`/`tag` 尚未建），要等 C、F 建实体时一并实测，不行就用 `setSql("deleted = id")`
+1. 后端 M1：F 的归属 scope 与 `ArticleOwnershipInterceptor`、分类标签 #20～#27/#38/#39；H 的 `AuditWriter`、操作日志切面与 #44；C 的 `article/` 实现。**前置是 `feat/be-db-migrations` 分支（V4～V11）先合入**，否则 `main` 上没有业务表。MP `@TableLogic(delval = "id")` 的 M0 验证项**仍未见结论**：`src/` 里目前没有任何 `@TableLogic` 实体（`article`/`category`/`tag` 尚未建），要等 C、F 建实体时一并实测，不行就用 `setSql("deleted = id")`。V4～V11 的所有者需各自复核 A 代写的迁移，有出入只能追加新迁移
 2. §16 剩余暂定项（#5、#6、#8、#10、#13、#15、#16）按暂定处理实现，有异议再开 Issue；#17（格式 400 先于权限 404）按暂定接受，A、B 在 M1 内确认
-3. ~~契约收口：`facets.categories` 树形 / 扁平的矛盾~~ **已决（2026-11-30，v0.3）**：树形，见 api-spec §4.7.1。**剩余动作在前端**：`web/src/api/public.js` 的 `pickFacets`、`web/src/stores/taxonomy.js`、`web/src/components/CategoryPills.vue` 与 `web/mock/handlers.js` 的 `publicFacets()` 都要改成树形（导航按一级分类展示、子分类进入 `/category/:id` 后的筛选沿用 `category_id` 含子分类的语义）
+3. ~~契约收口：`facets.categories` 树形 / 扁平的矛盾~~ **已决（2026-11-30，v0.3）**：树形，见 api-spec §4.7.1；前端投影、taxonomy store、顶栏与胶囊行、契约 mock 均已跟随（`feat(web): 公开分类导航跟随树形 facets`）
 4. 补 `doc/context/ui-context.md`、`code-standards.md`、`ai-workflow-rules.md`（CLAUDE.md 清单里仍指向它们，且路径过时）
 5. 测试补齐（M5，暂缓）：越权用例、Testcontainers、源码扫描
 6. 非功能需求（性能、并发、可用性、日志监控、定时扫描间隔与失败重试）—— 部分已在 SRS／architecture，仍可补独立小节

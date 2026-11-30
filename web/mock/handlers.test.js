@@ -29,11 +29,34 @@ describe('契约 mock：公开列表', () => {
 })
 
 describe('契约 mock：facets', () => {
-  it('只含已发布文章引用的分类、标签，按 id 升序', () => {
+  it('分类为树形，只含已发布文章引用的启用分类；标签按 id 升序', () => {
     const f = list('with_facets=true').facets
+    // 一级分类按 sort_order、id 升序；7「测试」只被未发布文章引用，不出现
     expect(f.categories.map((c) => c.id)).toEqual([1, 2, 3, 4, 5, 6])
+    // 一级分类都带 children 数组；二级分类的 children 恒为 []
+    expect(f.categories.every((c) => Array.isArray(c.children))).toBe(true)
     expect(f.tags.map((t) => t.id)).not.toContain(15)
-    expect(Object.keys(f.categories[0]).sort()).toEqual(['id', 'name'])
+    expect(Object.keys(f.categories[0]).sort()).toEqual(['children', 'id', 'name'])
+  })
+  it('子分类只在被已发布文章引用时出现，且挂在父级下', () => {
+    const f = list('with_facets=true').facets
+    const byId = Object.fromEntries(f.categories.map((c) => [c.id, c]))
+    // 16「Spring」/17「组件库」当前未被任何已发布文章引用，因此不出现（不暴露空分类）
+    expect(byId[1].children).toEqual([])
+    expect(byId[2].children).toEqual([])
+  })
+  it('按一级分类筛选时包含其子分类（BR-SEARCH-008）', () => {
+    const all = list('page_size=100').items
+    // 列表项里的分类是 §4.14 的 CategoryBrief（{id, name}），不是 category_id
+    const parent = all.filter((a) => a.category?.id === 1)
+    expect(parent.length).toBeGreaterThan(0)
+    expect(list('category_id=1&page_size=100').total).toBe(parent.length)
+  })
+  it('父分类停用时整枝不出现（BR-TAX-008）', () => {
+    // 18「停用示例」是停用的一级分类；它没有子分类也没有已发布文章引用，本来就不该出现
+    const roots = list('with_facets=true').facets.categories.map((c) => c.id)
+    expect(roots).not.toContain(18)
+    expect(roots).not.toContain(7)
   })
   it('与筛选、分页无关；不请求时为 null', () => {
     const all = list('with_facets=true').facets

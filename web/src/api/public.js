@@ -27,10 +27,15 @@ export function pickDetail(a) {
   }
 }
 
+// 公开 facets 的分类是树形 CategoryNode（api-spec §4.7.1、§4.14，v0.3）：
+// 只含 id / name / children，且只出现启用分类。后端多给的字段一律不透传。
+const pickNode = (c) =>
+  c ? { id: c.id, name: c.name, children: Array.isArray(c.children) ? c.children.map(pickNode) : [] } : null
+
 const pickFacets = (f) =>
   f
     ? {
-        categories: Array.isArray(f.categories) ? f.categories.map(brief) : [],
+        categories: Array.isArray(f.categories) ? f.categories.map(pickNode).filter(Boolean) : [],
         tags: Array.isArray(f.tags) ? f.tags.map(brief) : [],
       }
     : null

@@ -70,13 +70,28 @@ export function likeMatch(pattern, text) {
 }
 const escapeRe = (c) => c.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
 
-/** §4.14 PublicFacets：全部已发布文章当前引用的分类、标签，按 id 升序；与本次筛选、分页无关 */
+/**
+ * §4.14 PublicFacets：全部已发布文章当前引用的分类、标签，与本次筛选、分页无关。
+ * 分类为树形（§4.7.1 CategoryNode，只含 id/name/children）：只出现启用分类，
+ * 父分类停用时整枝不出现（BR-TAX-008）；一级按 sort_order、id 升序，children 同样排序。
+ */
 export function publicFacets() {
   const rows = published()
-  const catIds = [...new Set(rows.map((a) => a.category_id))].sort((x, y) => x - y)
+  const used = new Set(rows.map((a) => a.category_id))
+  const enabled = (c) => c && c.status === 'ENABLED'
+  const byParent = (parentId) =>
+    categories
+      .filter((c) => c.parent_id === parentId && enabled(c) && used.has(c.id))
+      .sort((x, y) => x.sort_order - y.sort_order || x.id - y.id)
+      .map((c) => ({
+        id: c.id,
+        name: c.name,
+        // 最多两级（BR-TAX-006），子分类的 children 恒为 []
+        children: c.parent_id === null ? byParent(c.id) : [],
+      }))
   const tagIds = [...new Set(rows.flatMap((a) => a.tag_ids))].sort((x, y) => x - y)
   return {
-    categories: catIds.map((id) => ({ id, name: catById.get(id).name })),
+    categories: byParent(null),
     tags: tagIds.map((id) => ({ id, name: tagById.get(id).name })),
   }
 }
@@ -107,7 +122,12 @@ export function listPublished(sp) {
 
   let rows = published()
   if (sortDir === 'asc') rows = rows.slice().sort((x, y) => Date.parse(x.published_at) - Date.parse(y.published_at) || x.id - y.id)
-  if (cat) rows = rows.filter((a) => a.category_id === Number(cat))
+  if (cat) {
+    // 一级分类筛选含其子分类（BR-SEARCH-008、api-spec §11.1）；两级结构，直接取直接子级
+    const id = Number(cat)
+    const ids = new Set([id, ...categories.filter((c) => c.parent_id === id).map((c) => c.id)])
+    rows = rows.filter((a) => ids.has(a.category_id))
+  }
   for (const t of new Set(tagIds.map(Number))) rows = rows.filter((a) => a.tag_ids.includes(t))
   if (q) {
     // 只匹配标题或摘要，不匹配正文（SRS §3.2 不做全文检索）
