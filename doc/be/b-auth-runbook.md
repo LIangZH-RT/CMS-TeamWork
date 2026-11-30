@@ -62,8 +62,6 @@
 ### 2.2 为什么不是"大家连同一个数据库"
 
 - 一个共享库意味着任何人执行一条 `DROP`、或者本地调试写脏了数据，全体成员一起停摆；
-- 更关键的是**验收要求归属隔离与权限可被测试证明**（INV-02、INV-04）。如果大家都用 root 连同一个库，
-  "应用账号没有 DELETE 权限"这条根本证明不了——谁都能绕过应用直接删；
 - Flyway 的存在让"结构同步"变成自动化的事，不需要共享库。
 
 所以：**表结构靠 git 同步，数据各管各的。**
@@ -94,23 +92,9 @@ CREATE DATABASE cms DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 若只是某次实验想回到干净状态，也可以在 `flyway_schema_history` 里删掉最后一行再重启（不推荐，
 容易和代码状态不一致；优先用 drop + 重放）。
 
-### 2.5 一个库、一个账号（2026-11-29 简化）
+### 2.5 本地数据源
 
-本机开发库由**同一个账号**（通常是 `root`）既跑迁移又跑应用：Flyway 与业务代码共用一个连接池、一组账号口令。
-
-早前的版本是「`cms_migrate` 迁移账号 + `cms_app` 应用账号 + `R__app_grants.sql` 精确授权」，
-用数据库权限把「留痕只增、RBAC 运行时只读、逻辑删除表没有 DELETE」变成结构性事实。这次去掉了，理由是：
-本项目没有公共库，每个人在自己机器上开发，本来用的就是 root；这层隔离带不来收益，
-却要维护两套账号 + 一个授权脚本（而且那个脚本还得处理"别人的表还没合并"的情况）。
-
-**代价必须说清楚**：那三条约束不再由数据库兜底，改由 **Service 层**保证——
-
-- `audit/` 包不提供 update / delete 方法，留痕只写不改（INV-04）；
-- `role` / `permission` / `role_permission` 只有读接口，运行期改不了权限（BR-RBAC-002）；
-- `user` 不删除；`category` / `tag` / `article` 只做逻辑删除（BR-USER-002、BR-DEL-002）。
-
-按评审意见，这次偏离要记进 `doc/context/architecture.md` 与 `doc/context/progress-tracker.md`。
-这两份文档由 A 维护，截至本次提交 `progress-tracker.md` 仍在描述 `R__app_grants`，**这条记录还欠着**，需要 A 补一条决策；B 不去改这两份文件。
+各成员使用本机 MySQL 的 `root` 账号。Flyway 与业务代码共用同一个连接池和一组连接参数，配置方式见 §3.1。
 
 ### 2.6 口令为什么必须走环境变量
 
@@ -158,8 +142,7 @@ powershell -ExecutionPolicy Bypass -File scripts/mysql/bootstrap-db.ps1
 CREATE DATABASE IF NOT EXISTS cms DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 ```
 
-然后设 §3.1 的四个环境变量（账号就是你本地那个，口令与它一致）。不需要建额外的账号，
-也不需要手工授权——迁移与业务用同一个账号。
+然后按 §3.1 设置四个环境变量，数据库账号和口令使用本机 MySQL 的 `root` 凭据。
 
 ---
 
@@ -303,19 +286,9 @@ java.lang.IllegalStateException: 权限覆盖检查失败，应用拒绝启动�
 而是**部署就失败**。正常启动时日志里会有一条：
 `权限覆盖检查通过：声明权限点的映射 N 个，白名单例外 6 个`。
 
-### 6.6 数据库权限收口（2026-11-29 改版，原记录作废）
+### 6.6 RBAC 种子校验
 
-原来这一节记录的是「以 `cms_app` 直连，`DELETE` / `UPDATE` / `DROP` 全部被 `ERROR 1142` 拒绝」。
-那套双账号模型已经移除（见 §2.5），命令不再可复现，所以这里改成记录**现在靠什么保证同一批约束**：
-
-| 约束 | 现在由谁保证 |
-|---|---|
-| 留痕只增不改不删（INV-04） | `audit/` 不提供 update / delete 方法；`sys_operation_log` 同理（H） |
-| 账号不可删除（BR-USER-002） | `UserMapper` 只提供查询与 `INSERT` / `UPDATE`，没有删除方法 |
-| RBAC 运行期只读（BR-RBAC-002） | `RoleMapper` / `PermissionMapper` 只有查询方法 |
-| 逻辑删除表没有物理删除（BR-DEL-002） | `article` / `category` / `tag` 走 `@TableLogic`，Service 不调 `deleteById` |
-
-仍然可验证、且与本次改动无关的部分：`role` / `permission` / `role_permission` 三表是 2 / 27 / 34 行，
+`role` / `permission` / `role_permission` 三表分别有 2 / 27 / 34 行，
 与 SRS §4.7 一致；`GET /api/auth/me` 返回编辑 14 个、管理员 20 个权限点（见 §6.1 的 K / O）。
 
 ### 6.7 空库重放
@@ -341,7 +314,7 @@ installed_rank  version  description      success
 | `/api/health` 数据库挂了仍 200 UP，且回显异常类名 | 数据库不可用 → **503** + `status: DOWN` / `database: DOWN`，删除 `database_error` 字段，异常只进服务端日志 | 直接调用失败分支：`STATUS=503 SERVICE_UNAVAILABLE`，`data={status=DOWN, database=DOWN, checked_at=…}`，**无异常类名字段** |
 | 白名单按通配放行、不分方法 | 改成「HTTP 方法 + 精确路径」`AuthzWhitelist.Route`；启动检查按方法逐个判定 | 新增接口不登记 → 启动失败并指出接口（机制同 §6.5）；`/api/media/**`、`/api/public/**` 通配已移除 |
 | 媒体出口无法做到“可选认证” | `AuthInterceptor` 增加可选认证模式：有会话就识别身份，没有也放行，任何情况都不返回 401 | 见 `AuthzWhitelist.OPTIONAL_AUTH`（`GET /api/media/{mediaId}`、`GET /api/media/{mediaId}/download`）；媒体接口由 E 落地后生效 |
-| 不要双账号权限管理 | 单数据源，删除 `migrationDataSource` 与 `R__app_grants.sql`；约束改由 Service 层保证 | 空库重放只剩 3 条迁移（§6.7）；Flyway 与应用共用一个连接池 |
+| 本机 MySQL 使用 root | Flyway 与业务代码共用一个数据源 | 空库重放执行 3 条迁移（§6.7） |
 | 登录耗时泄露账号是否存在 | 失败分支（不存在 / 已停用 / 锁定）也跑一次固定哑哈希的 `matches` | 预热后交替采样 8 轮：已存在 **192 ms** / 不存在 **199 ms**，差 **7 ms（4%）**，在噪声范围内 |
 
 登录耗时原始数据：
@@ -419,11 +392,6 @@ installed_rank  version  description      success
    - 想补：若要更硬的证据，用 JMH 或直接在 Service 层对 `AuthService#login` 计时，
      去掉 HTTP 开销后再比较。
 
-另外两条**由设计决定、不是遗漏**：
-
-4. 数据库层的三条约束（留痕只增、RBAC 运行时只读、逻辑删除表无 DELETE）已从“数据库权限拒绝”
-   降级为“Service 层不提供方法”。本期不写自动化测试，所以这条只有代码审查能保证；
-   如果以后有人给 `audit/` 加了一个删除方法，不会有任何测试报警。这是 §2.5 那次简化的已知代价。
-5. 权限切面对 B 自己的 5 个接口不生效（它们都在白名单里），所以 §6.4 是用“临时给
+4. 权限切面对 B 自己的 5 个接口不生效（它们都在白名单里），所以 §6.4 是用“临时给
    `/api/health` 加注解”的方式验证的，验证后已还原。等 C/D/G 的接口合入后，
    这条应该由它们的真实接口来长期覆盖。

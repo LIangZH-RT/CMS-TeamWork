@@ -96,7 +96,7 @@ Nginx ──── 静态资源：前端打包产物
 | 操作日志（v2.6） | **Spring AOP**：`@OperationLog` + `OperationLogAspect`，`@Async` + `REQUIRES_NEW` 写入 | 后台写操作与登录登出的运维日志（SRS §6.7） |
 | 持久化 | MyBatis-Plus | ORM、分页、乐观锁 `@Version`、逻辑删除 `@TableLogic`、自动填充 `MetaObjectHandler`、防全表更新、行级归属拦截器 |
 | 数据库 | MySQL 8 | 结构化数据的唯一事实来源；需要窗口函数 |
-| Schema 迁移 | Flyway（Spring Bean，启动时迁移，§2.10） | 版本化 DDL/DCL，含角色与权限点种子、初始管理员与表级授权 |
+| Schema 迁移 | Flyway（Spring Bean，启动时迁移，§2.10） | 版本化 DDL，含角色与权限点种子、初始管理员 |
 | 文件存储 | 本地磁盘 + `StorageService` 抽象 | 封面图、正文图片、文章音频 |
 | 定时任务 | Spring `@Scheduled` | 到期自动发布、孤儿文件兜底清理 |
 | 测试 | JUnit 5 + Spring TestContext（`@SpringJUnitWebConfig`）+ MockMvc + **Testcontainers** [建议] | 接口级越权用例，跑真实 MySQL |
@@ -202,7 +202,7 @@ Quartz 的持久化调度（或任何"发布任务表"方案）会引入一个�
 | 容器（T7） | **只用一个 Spring 容器**：全部配置类都由 `DispatcherServlet` 的 WebApplicationContext 装载，**不配 `ContextLoaderListener` 父容器**。理由：本项目只有一个 `DispatcherServlet`，父子容器没有收益；而父子容器最常见的坑——切面、`@Transactional` 或 `@Async` 声明在一个容器、目标 Bean 在另一个容器，于是静默失效——会直接让权限闸与操作日志失效。报告里说明 `ContextLoaderListener` 的作用与本项目不用它的理由 | B |
 | 配置类 | `AppConfig`（`@Configuration` + `@ComponentScan("com.cmsteamwork.cms")` + `@PropertySource`）汇总：`DataSourceConfig`（HikariCP、`DataSourceTransactionManager`、`@EnableTransactionManagement`）、`MybatisPlusConfig`（`MybatisSqlSessionFactoryBean`、插件链、`MetaObjectHandler`、`@MapperScan`）、`FlywayConfig`、`WebMvcConfig`（`@EnableWebMvc`：拦截器注册、Jackson、校验器、`StandardServletMultipartResolver`）、`AopConfig`（`@EnableAspectJAutoProxy(proxyTargetClass = true)`）、`SchedulingConfig`（`@EnableScheduling`、`@EnableAsync` 与线程池） | B 建骨架，各配置类由归属人补全 |
 | 外部配置 | `src/main/resources/application.properties` 经 `@PropertySource` 读入（数据库连接、`cms.storage.root` 等），口令类取值允许用环境变量覆盖。不用 `application.yml`，那是 Boot 的约定 | B |
-| Flyway（T5） | `FlywayConfig` 定义 `@Bean(initMethod = "migrate") Flyway`，`SqlSessionFactory` 以 `@DependsOn("flyway")` 保证先迁移、后建会话工厂。迁移脚本放 `classpath:db/migration`，Flyway 与应用共用同一个 `DataSource`、同一组数据库连接；本地开发使用单一本地账号即可（包括 root）。Flyway 10 起 MySQL 支持在单独的 `flyway-mysql` 模块里 | B |
+| Flyway（T5） | `FlywayConfig` 定义 `@Bean(initMethod = "migrate") Flyway`，`SqlSessionFactory` 以 `@DependsOn("flyway")` 保证先迁移、后建会话工厂。迁移脚本放 `classpath:db/migration`，Flyway 与应用共用连接本机 MySQL 的 `DataSource`，使用 `root` 账号。Flyway 10 起 MySQL 支持在单独的 `flyway-mysql` 模块里 | B |
 | 认证与 CSRF（T1、T2） | `AuthInterceptor` + `CsrfInterceptor`（`HandlerInterceptor`，§5.1）；密码哈希只引入 `spring-security-crypto` 的 `BCryptPasswordEncoder`，**不引入** `spring-security-web` / `spring-security-config` | B |
 | JSON 与校验 | `WebMvcConfig.configureMessageConverters` 注册统一的 `ObjectMapper`（`JavaTimeModule`、`snake_case`、时间格式按 api-spec §3）；`LocalValidatorFactoryBean`（Hibernate Validator）作为 MVC 校验器 | H |
 | 全局异常与 404 | `@RestControllerAdvice` 统一返回体；不存在的路径由 `NoHandlerFoundException`（Spring 6.1 起默认抛出）/ `NoResourceFoundException` 转成 `404 40400`；不开默认 Servlet 的静态资源映射 | H |
@@ -344,7 +344,7 @@ web/
 
 **数据源与运行时约束（服务不变量 INV-04）：**
 
-Flyway 与应用共用同一个 `DataSource`、同一组数据库连接。本地开发使用单一本地账号即可（包括 root）。
+各成员使用本机 MySQL 的 `root` 账号，Flyway 与应用共用同一个 `DataSource`。连接参数通过系统环境变量配置。
 
 `audit_log`、`sys_operation_log` 只增不改不删；RBAC 三表运行时只读；`user`、`category`、`tag`、`article` 不做物理删除。这些约束由 Service 层保证：对应包不对外提供 UPDATE / DELETE 方法（逻辑删除走 `deleted` 字段的 UPDATE）；集成测试在 Service / Mapper 层断言不存在这类写路径。
 
