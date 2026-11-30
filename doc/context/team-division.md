@@ -293,6 +293,40 @@
 4. **B**：RBAC 三表、MP 自动填充与逻辑删除验证（`delval = "id"`）、`@RequiresPermission` 注解定义；随后（M1）`security/` 权限切面与启动检查。scope 和归属拦截器由 F 在 M1 完成，端口接口先合入，C 再实现它。
 5. **H**：`@OperationLog` 注解定义（M0，和 B 的注解一起合入，方便各人在 Controller 上先加注解）；`AuditWriter`，必须在 D、E、G 开工前合入。
 
+#### 2.4.1 A 代写 V4～V11（2026-11-30）与「公用表」口径
+
+**发生了什么**：M1 卡在「没人写迁移」上——F、C、E、D、H 都还没开工，`V4`～`V11` 全空，A 自己的 #30/#31 与前端联调没有任何数据可用。A 按 §1.3 的固定顺序一次性写出了 `V4`～`V11`，并在隔离实例上用 Flyway 从空库跑到 v11 验证。
+
+**所有权不变**：
+
+| 迁移 | 脚本所有者 | 写得对不对由谁负责 |
+|---|---|---|
+| `V4__taxonomy.sql`、`V6__article_tag.sql` | **F** | F |
+| `V5__article.sql`、`V11__article_media_fk.sql` | **C** | C |
+| `V7__media.sql` | **E** | E |
+| `V8__review_lookup.sql` | **D** | D |
+| `V9__audit_log.sql`、`V10__sys_operation_log.sql` | **H** | H |
+
+A 只是「按已定稿的 `doc/db/schema.md` 抄写 + 排序」，**不因此获得这些表的修改权**。每个脚本头部都写了代写说明，合入前所有者要逐条核对索引、约束、列类型；发现不符按 §1.3 第 2 条**追加新迁移**，不要改已合并的 `V1`～`V11`（§1.3 第 4 条）。后续该表的结构变更仍然只能由所有者自己做。
+
+**「公用表」的处理**（用户 2026-11-30 明确：会有公用表的情况，要沟通好并写进文档）：
+
+- 本项目按 §1.3 **不设共用写权限**，「公用」指**多人都要读、或者都经某个 Service 写**，不指「谁都能改结构」：
+
+| 表 | 读的人 | 写的人 | 结构归谁 |
+|---|---|---|---|
+| `article` | A（#30/#31/#32）、C、D、E、G、H | C（内容）、G（只写 `status`/`scheduled_publish_time`/`published_at`，经 `transition*`）、E（到期发布，经状态机） | **C** |
+| `audit_log` | C、D、E、G、H | 只有 H 的 `AuditWriter` | **H** |
+| `media_file` | A、C、D、E、G | 只有 E 的 `MediaRefService` | **E** |
+| `category` / `tag` / `article_tag` | A（facets）、C、D、F、G | F | **F** |
+| `user` | C、G、H | B 的 `UserService`（G 的用户管理经它写 `status`/`role_id`） | **B** |
+| `role` / `permission` / `role_permission` | G（#36/#37）、B | 只有迁移 | **B** |
+
+- 结论：**读随便读（只读联表写在本模块 Mapper XML，限 SELECT，PR 里 @ 所有者）；写必须走所有者的 Service；建表/改表只有所有者能做。** 这条与 §3.5 第 1 条一致，表里再把「谁读、谁写」摊开，避免后来的人以为 `article` 是公共表就自己 `ALTER`。
+- 其他人想给某张公用表加列/加索引：在 Issue 里写清需求 → 所有者排期 → 所有者在自己的 PR 里加 `V<下一个空号>` 迁移并同步 `doc/db/schema.md`。
+
+**验证记录（2026-11-30，隔离实例）**：临时 MySQL 8.0.45（端口 3307、独立数据目录）+ Tomcat 10.1.54 副本（端口 18081），空库启动应用，Flyway 日志 `Successfully applied 11 migrations … now at version v11`，共 16 张业务表；`GET /api/health` 200；管理员 `admin` 登录 200。另在手工执行模式下验证了 7 条应被拒绝的写入全部被 CHECK 拒绝（标题全空白、PUBLISHED 无 `published_at`、音频 20MB+1 字节、驳回无类别、SYSTEM 做 SUBMIT、成功日志带 `error_code` 等）。临时实例已销毁，未改动本机已有的 MySQL 与 Tomcat 安装。
+
 ### 2.5 每人的重点 Spring 知识点（v2.6；2026-11-23 按纯 Spring MVC 修订）
 
 答辩时每人讲自己这一行；工作量是相对值。没有 Spring Boot 之后，「自动配置」不再是知识点，换成「手工装配」：每个 Bean 都要在配置类里显式声明，这部分在报告里可以和实验二的 XML 配置对照着讲。
