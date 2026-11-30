@@ -112,7 +112,7 @@
 - **表**：`article` R，`category` R，`tag` R，`article_tag` R（交集筛选、facets），`media_file` R、`media_format` R（拼封面和音频的 `MediaRef`），共 **6 张**。
 - **约束**：`publicapi/` 只有 SELECT，不能被任何后台包依赖（arch §3.1、§3.4）。#32 必须复用 C 的 `ArticleFilter` 条件构造，和 #6 用同一套归属过滤（api-spec §6.9、X-ISO-03）。
 - **其他职责**：接口契约负责人（`api-spec.md`、`openapi.yaml` 只有 A 能批准变更）、合并审核人、里程碑验收；**集成**：ApiFox 全量用例、设计图汇总（系统架构图、E-R 图，见 `doc/design/README.md`）、结题报告汇总。
-- **v2.6 前端跟进**（A 自己排期，api-spec §17）：已随 PR #9 落地，见上条。剩余一处契约收口：`facets.categories` 在 api-spec §11.1/§17 写的是「带 `children` 的分类树」，而 §4.14 的 `PublicFacets` 与 `openapi.yaml` 是扁平 `CategoryBrief[]`，前端按扁平实现——由 A 定案后改文档。
+- **v2.6 前端跟进**（A 自己排期，api-spec §17）：已随 PR #9 落地，见上条。`facets.categories` 的树形 / 扁平矛盾已于 2026-11-30 定为**树形**（api-spec §4.7.1，v0.3）；前端 `web/src/api/public.js` 的投影与 mock 的 `publicFacets()` 尚未跟随，是本条的工作量。
 - **A 自己的后端 PR 由谁审**：**C**（文章读模型和 `ArticleFilter` 的所有者）必审；涉及 `PUBLIC` scope 的部分**再加 B 与 F**（B 管拦截器注册顺序与权限集，F 是 `ArticleScopeBinder` 与归属拦截器的所有者；§3.4 审核人表里 A 那一行只写了 F，以本行为准）。A 不能自己批准自己的 PR，要拿到同伴的 Approve 才能合并。
 - **后端工作量**：约 3～4 人日。**依赖**：F 的 `ArticleScopeBinder`（`/api/public/**` 的 `status = 'PUBLISHED'` 强制条件）与 C 的 `ArticleFilter`；`publicapi/`、`article/` 目前都是空包，故 A 的后端排在 M4。
 

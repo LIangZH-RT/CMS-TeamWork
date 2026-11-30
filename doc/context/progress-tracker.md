@@ -82,7 +82,7 @@
 
 **2026-11-17～23 管理员后台**（`web/`，PR #6、#7 已合入）
 - 审核队列与详情、全部文章与下架、留痕时间线、分类与标签管理；路由按角色声明并统一守卫，菜单随会话切换
-- 实现说明见 `doc/frontend/admin-console-impl.md`
+- 实现说明见 `web/src/views/review/`、`web/src/views/taxonomy/` 与 `web/README.md`（原 `doc/frontend/` 的规划与实现文档已于 2026-11-30 删除，内容以代码为准）
 
 **2026-11-23 SRS v2.6 补齐课程评分项**（PR #8 追加提交；A 批准方案，D1～D12 全部按推荐）
 - SRS：RBAC（`role`/`permission`/`role_permission`，27 个权限点，一人一角色 `user.role_id`）、用户管理（启停、分配角色，至少一个启用管理员）、`@RequiresPermission` AOP 权限闸（仍统一 404）、`@OperationLog` + `sys_operation_log`、两级分类（排序、启停）、批量审核通过 / 下架 / 删除草稿（≤ 50，逐条独立事务）、文章 / 分类 / 标签逻辑删除、多字段排序白名单、MP 自动填充、媒体下载 #43（实验二延续）；90 条业务规则（14 组）、48 条功能需求（本期 46）、33 条越权与边界用例
@@ -106,7 +106,7 @@
 
 **A 待办（v2.6）**：亲自改写 SRS v2.6 新增章节并填写 `doc/ai-log/A/00-前期文档与前端说明.md`；跟老师确认技术栈名称（D12）。
 
-**前端跟进契约变更（A）**：v2.6 的前端部分已随 PR #9 落地（权限点驱动菜单、分类树、批量操作按钮、用户管理页、操作日志页、下载按钮、`sort=字段,方向`、`title` → `keyword`、编辑页 `expected_version` 与 `40907`），但**只对过契约 mock**，真实接口尚未验证。仍欠一处契约收口：`api-spec.md` §11.1/§17 说 `facets.categories` 是「带 `children` 的分类树」，而 §4.14 的 `PublicFacets` 与 `openapi.yaml` 定义的是扁平 `CategoryBrief[]`（只有 `id`/`name`），前端按扁平实现——需 A 定案后改文档。
+**前端跟进契约变更（A）**：v2.6 的前端部分已随 PR #9 落地（权限点驱动菜单、分类树、批量操作按钮、用户管理页、操作日志页、下载按钮、`sort=字段,方向`、`title` → `keyword`、编辑页 `expected_version` 与 `40907`），M1 认证链路已与真实后端联调通过。**契约收口已定（2026-11-30，A）**：`facets.categories` 统一为树形 `CategoryNode[]`（api-spec §4.7.1，v0.3），依据 SRS FR-PUBLIC-001「分类导航只返回启用分类树」；**前端 `web/src/api/public.js` 的 `pickFacets` 仍在按扁平结构投影，需要跟着改**（见 Next Up）。
 
 **联调待后端**：博客前台、编辑端与管理端都只跑在契约 mock 上。**M1 认证链路已于 2026-11-30 与真实后端联调通过**（隔离实例：MySQL 8.0.45 @3307 + Tomcat 10.1.54 @18080 + `vite --port 5174`，`VITE_USE_MOCK=false` 代理到真实后端）：
 - 注册（带 CSRF 201 / 不带 403 40300）、登录（200，`JSESSIONID` 轮换）、`#5` 返回编辑 14 / 管理员 20 个权限点，与 `b-auth-runbook.md` §6.1 一致；
@@ -120,7 +120,7 @@
 
 1. 后端 M1：F 的归属 scope 与 `ArticleOwnershipInterceptor`、分类标签 #20～#27/#38/#39；H 的 `AuditWriter`、操作日志切面与 #44；各表所有者补 `V4`～`V11`（`team-division.md` §4）。MP `@TableLogic(delval = "id")` 的 M0 验证项**仍未见结论**：`src/` 里目前没有任何 `@TableLogic` 实体（`article`/`category`/`tag` 尚未建），要等 C、F 建实体时一并实测，不行就用 `setSql("deleted = id")`
 2. §16 剩余暂定项（#5、#6、#8、#10、#13、#15、#16）按暂定处理实现，有异议再开 Issue；#17（格式 400 先于权限 404）按暂定接受，A、B 在 M1 内确认
-3. 契约收口：`facets.categories` 树形 / 扁平的矛盾（§11.1、§17 对 §4.14、`openapi.yaml`），由 A 定案
+3. ~~契约收口：`facets.categories` 树形 / 扁平的矛盾~~ **已决（2026-11-30，v0.3）**：树形，见 api-spec §4.7.1。**剩余动作在前端**：`web/src/api/public.js` 的 `pickFacets`、`web/src/stores/taxonomy.js`、`web/src/components/CategoryPills.vue` 与 `web/mock/handlers.js` 的 `publicFacets()` 都要改成树形（导航按一级分类展示、子分类进入 `/category/:id` 后的筛选沿用 `category_id` 含子分类的语义）
 4. 补 `doc/context/ui-context.md`、`code-standards.md`、`ai-workflow-rules.md`（CLAUDE.md 清单里仍指向它们，且路径过时）
 5. 测试补齐（M5，暂缓）：越权用例、Testcontainers、源码扫描
 6. 非功能需求（性能、并发、可用性、日志监控、定时扫描间隔与失败重试）—— 部分已在 SRS／architecture，仍可补独立小节
@@ -221,7 +221,7 @@
 - 本文件**不记提交号**：本仓库历史会被变基／改写（2026-10-10 一次 `amend` 就把已写下的哈希作废了），哈希留不住，记了反而变成悬空引用。
 - 历史里那条 `Revert "create project"` 是事故残留，**不是有人故意清空项目**。
 
-**文件清单**：`CMS-SRS.md`（根目录，**唯一主文档**）；`AGENTS.md`；`doc/api/`（api-spec + openapi）；`doc/context/` 下 5 份（project-overview / architecture / progress-tracker / git-standards / team-division）；`doc/be/b-auth-runbook.md`（B 的部署与验证手册）；`doc/frontend/`（后台实现与规划）；`doc/design/README.md`（图清单）；`doc/design/traceability-check.py`（已暂停使用）。**不入库、只在本地保留**（`.gitignore` 自 2026-11-24 起忽略）：`doc/db/`（schema + schema-reference.sql）、`doc/ai-log/`（AI 过程记录）、`doc/report/`（结题报告）；`doc/reference/chatgpt-srs-conversation.md`（**缺失**，见下）。
+**文件清单**：`CMS-SRS.md`（根目录，**唯一主文档**）；`AGENTS.md`；`doc/api/`（api-spec + openapi）；`doc/context/` 下 5 份（project-overview / architecture / progress-tracker / git-standards / team-division）；`doc/be/b-auth-runbook.md`（B 的部署与验证手册）；`doc/design/README.md`（图清单）；`doc/design/traceability-check.py`（已暂停使用）。**不入库、只在本地保留**（`.gitignore` 自 2026-11-24 起忽略）：`doc/db/`（schema + schema-reference.sql）、`doc/ai-log/`（AI 过程记录）、`doc/report/`（结题报告）；`doc/reference/chatgpt-srs-conversation.md`（**缺失**，见下）。
 已删除、不要再引用：`doc/requirements/*.md`、`doc/design/database-design.md`。
 
 **仍未恢复**：`doc/reference/chatgpt-srs-conversation.md`（需求原始输入归档，18 轮）。多个文档仍引用它，但它从未出现在任何一次提交历史里，也不在 2026-11-24 那次「移出版本库」的清单里（当时移出的只有 `doc/db/`、`doc/ai-log/`、`doc/report/`）。它是"这条规则当初为什么这么定"的最终依据——缺了它，后续任何规则复核都只能靠现有文档自证，而现有文档自证恰恰是今天两处缺口得以长期存在的条件。**用户已表示暂不处理。**
