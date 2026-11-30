@@ -1,4 +1,4 @@
-# CMS-TeamWork 前后端统一接口规范（草案 v0.2，对应 SRS v2.6）
+# CMS-TeamWork 前后端统一接口规范（草案 v0.3，对应 SRS v2.6）
 
 | 项 | 内容 |
 |---|---|
@@ -7,8 +7,9 @@
 | 配套文件 | `doc/api/openapi.yaml`（OpenAPI 3.0.3，与本文一致；冲突时以本文为准） |
 | 数据库规格 | `doc/db/schema.md`（v2，16 张表的字段与约束；§16-#2/#3/#7/#11/#14 的落点，2026-11-23） |
 | 文档性质 | 供评审的接口设计草案（待团队确认后定版） |
-| 编制日期 | 2026-11-15（v0.1）；2026-11-23（v0.2） |
+| 编制日期 | 2026-11-15（v0.1）；2026-11-23（v0.2）；2026-11-30（v0.3） |
 | v0.2 变更 | 32 → **44 个接口**（#33～#44 顺延，不重排旧编号）；11 处已有接口改参数或语义（见 §17）；新增 7 个错误码（40015～40018、40908～40910）；新增 §3.4 接口 → 权限点对照 |
+| v0.3 变更 | 修正一处内部矛盾：`facets.categories` 在 §11.1/§17 写「启用分类树」、在 §4.14/`openapi.yaml` 写扁平 `CategoryBrief[]`。按 SRS FR-PUBLIC-001「分类导航只返回启用分类树」统一为树形，新增 §4.7.1 `CategoryNode`；接口数量与其余字段不变 |
 
 > 阅读约定：
 > - 每个接口标注「覆盖需求」，对应 SRS 的 `FR-*`、`BR-*`、`X-*`、`TU-*` 编号。
@@ -479,6 +480,20 @@ SRS §4.1.2 规定了 认证 → CSRF → 三道闸门 的顺序。本规范把�
 | `id` | int64 | 否 |
 | `name` | string | 否 |
 
+### 4.7.1 公开导航分类 `CategoryNode`（v0.3）
+
+用于公开列表 #30 的 `facets.categories`（§4.14）。**只含公开白名单允许的分类 ID 与名称**（SRS §8.2），因此不带 `Category` 的其余字段。
+
+| 字段 | 类型 | 可空 | 说明 |
+|---|---|---|---|
+| `id` | int64 | 否 | |
+| `name` | string | 否 | |
+| `children` | CategoryNode[] | 否 | 子分类；二级分类恒为 `[]`（分类最多两级，BR-TAX-006） |
+
+- 一级分类按 `sort_order`、`id` 升序；`children` 同样排序（BR-TAX-007）。
+- 只出现「被已发布文章引用」且「已启用」的分类（见 §4.14 的聚合规则）；父分类停用时子分类一并视为停用（BR-TAX-008），整枝不出现。
+- 文章自身的 `category`（§4.14 `PublicArticleListItem.category`）仍用扁平 `CategoryBrief`，**即使该分类已停用也照常返回名称**；树只用于导航，两者不要混用。
+
 ### 4.8 媒体引用 `MediaRef`
 
 | 字段 | 类型 | 可空 | 说明 |
@@ -665,10 +680,11 @@ SRS §4.1.2 规定了 认证 → CSRF → 三道闸门 的顺序。本规范把�
 
 | 字段 | 类型 | 可空 | 说明 |
 |---|---|---|---|
-| `categories` | CategoryBrief[] | 否 | **全部已发布文章**当前引用的分类，按 `id` 升序；没有已发布文章时为 `[]` |
+| `categories` | CategoryNode[] | 否 | **全部已发布文章**当前引用的**启用**分类，**树形**（一级带 `children`，§4.7.1）；一级按 `sort_order`、`id` 升序；没有已发布文章时为 `[]` |
 | `tags` | TagBrief[] | 否 | **全部已发布文章**当前引用的标签，按 `id` 升序；没有时为 `[]` |
 
-- 只给 `id`、`name`，不给计数、`in_use`、时间：这些名称本来就随已发布文章公开（SRS §8.2「分类 ID 与名称、标签 ID 与名称」），不扩大公开范围。
+- 分类只给 `id`、`name`、`children`，标签只给 `id`、`name`；不给计数、`in_use`、时间、`parent_id`、`sort_order`：这些名称本来就随已发布文章公开（SRS §8.2「分类 ID 与名称、标签 ID 与名称」），不扩大公开范围。
+- **分类树只含启用分类**（SRS FR-PUBLIC-001、BR-TAX-008、决策 D7）：停用分类不出现，父分类停用时整枝不出现。这与列表项 `category` 的规则不同——文章自身的分类即使停用也照常返回名称（`CategoryBrief`，扁平）。
 - 聚合范围与本次请求的 `category_id`、`tag_ids`、`q`、分页**无关**，保证导航稳定；没有已发布文章引用的分类、标签不出现（不暴露空分类与未用标签）。
 - 下架后立即不再计入（与列表同一查询口径，不缓存）。
 
@@ -1569,7 +1585,7 @@ SRS §4.1.2 规定了 认证 → CSRF → 三道闸门 的顺序。本规范把�
 - 实现口径：`LIKE '%…%'`，关键字中的 `\`、`%`、`_` 先转义（`ESCAPE '\'`），按字面匹配；不建全文索引、不引入检索引擎、不加缓存（SRS §3.2 排除正文全文检索，BR-SEARCH-001 只做模糊匹配，AGENTS §5 第 10 条不加缓存）。
 - 与 `category_id`、`tag_ids` 同时生效（AND）；`total` 基于全部条件过滤后的结果（X-ISO-03）；不影响 `facets`。
 - v2.6 起后台 #6 的 `keyword`（`title` 为旧别名）与本参数匹配范围相同（标题或摘要）。
-- （v2.6）`facets.categories` 只返回**启用**分类，形如分类树（一级分类带 `children`）；文章自身的 `category` 即使已停用也照常返回名称（BR-TAX-008、决策 D7）。
+- （v2.6）`facets.categories` 只返回**启用**分类，且为**树形**（一级分类带 `children`，见 §4.7.1、§4.14）；父分类停用时整枝不出现。文章自身的 `category` 是扁平的 `CategoryBrief`，即使已停用也照常返回名称（BR-TAX-008、决策 D7）。
 
 - **响应 200**：
 
@@ -1586,7 +1602,10 @@ SRS §4.1.2 规定了 认证 → CSRF → 三道闸门 的顺序。本规范把�
     ],
     "page": 1, "page_size": 20, "total": 1,
     "facets": {
-      "categories": [ { "id": 3, "name": "后端" }, { "id": 4, "name": "前端" } ],
+      "categories": [
+        { "id": 3, "name": "后端", "children": [ { "id": 8, "name": "Spring", "children": [] } ] },
+        { "id": 4, "name": "前端", "children": [] }
+      ],
       "tags": [ { "id": 7, "name": "Spring" }, { "id": 9, "name": "Java" } ]
     }
   }
@@ -1882,7 +1901,7 @@ SRS §4.1.2 规定了 认证 → CSRF → 三道闸门 的顺序。本规范把�
 | #21～#23 分类写 | 创建带 `parent_id`、`sort_order`；修改可改父分类（受引用保护）；删除为逻辑删除，有子分类 `409 CATEGORY_HAS_CHILDREN` |
 | #24 / #27 标签 | 列表加 `sort`；删除为逻辑删除 |
 | #28 上传 | 保存并返回 `original_name`、`download_url` |
-| #30 公开列表 | 分类导航只含启用分类树；一级分类含子分类；`sort` 仅允许 `published_at` |
+| #30 公开列表 | 分类导航只含启用分类树（`facets.categories` 为树形 `CategoryNode[]`，§4.7.1）；一级分类筛选含子分类；`sort` 仅允许 `published_at` |
 | #32 计数 | 筛选参数与 #6 对齐：加 `keyword`（`title` 为别名）与三组时间范围，一级分类含子分类 |
 
 **新增错误码 7 个**：`40015 CATEGORY_DISABLED`、`40016 CATEGORY_DEPTH_EXCEEDED`、`40017 BATCH_SIZE_INVALID`、`40018 SORT_FIELD_INVALID`、`40908 CATEGORY_HAS_CHILDREN`、`40909 LAST_ADMIN`、`40910 ROLE_CHANGE_FORBIDDEN`。权限不足仍为 `404 40400`。
