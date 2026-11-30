@@ -3,6 +3,7 @@ package com.cmsteamwork.cms.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.cmsteamwork.cms.auth.AuthInterceptor;
 import com.cmsteamwork.cms.auth.CsrfInterceptor;
+import com.cmsteamwork.cms.security.ArticleScopeBinder;
 import com.cmsteamwork.cms.security.AuthzWhitelist;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -36,13 +37,16 @@ public class WebMvcConfig implements WebMvcConfigurer {
 
     private final AuthInterceptor authInterceptor;
     private final CsrfInterceptor csrfInterceptor;
+    private final ArticleScopeBinder articleScopeBinder;
     private final ObjectMapper objectMapper;
 
     public WebMvcConfig(AuthInterceptor authInterceptor,
                         CsrfInterceptor csrfInterceptor,
+                        ArticleScopeBinder articleScopeBinder,
                         ObjectMapper objectMapper) {
         this.authInterceptor = authInterceptor;
         this.csrfInterceptor = csrfInterceptor;
+        this.articleScopeBinder = articleScopeBinder;
         this.objectMapper = objectMapper;
     }
 
@@ -61,9 +65,11 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 .addPathPatterns("/api/**")
                 .order(1);
 
-        // 3) 归属 scope —— 由 F 负责，B 只保留注册位置。
-        //    TODO(F)：F 的 ArticleScopeBinder 合入后按下面这行注册，order 必须是 2（在认证、CSRF 之后）：
-        //    registry.addInterceptor(articleScopeBinder).addPathPatterns("/api/**").order(2);
+        // 3) 归属 scope：按路径与权限集设置 PUBLIC / ALL / OWNER，order 必须是 2（在认证、CSRF 之后）。
+        //    它是全代码库唯一能设置 scope 的地方（ArticleScopeContext#set 是包级私有）。
+        registry.addInterceptor(articleScopeBinder)
+                .addPathPatterns("/api/**")
+                .order(2);
     }
 
     /**
