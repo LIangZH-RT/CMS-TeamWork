@@ -72,6 +72,8 @@
 10. **不加缓存**：任何缓存都会破坏「下架后媒体立即不可访问」（BR-MEDIA-003）。
 11. **权限只在切面判**：每个 Controller 方法都有 `@RequiresPermission` 或在白名单里（启动检查，BR-RBAC-003）；Service 里不判断角色；拦截器只判是否已登录，不判权限。写接口加 `@OperationLog`，不直接写 `sys_operation_log`；文章业务留痕仍走 `AuditWriter`。
 12. **批量逐条独立事务**：#40～#42 每条一个事务（`TransactionTemplate` 或另一个 Bean 上的 `REQUIRES_NEW`），不要同类自调用。
+13. **依赖未就绪时用端口 + 适配**：所依赖的模块（他人的 Service、状态机、操作日志注解等）尚未合入时，在自己的包里声明接口/端口，由对方的实现来适配；**不得在对方的包内新建替代实现**。确需临时代替，必须由该模块所有者在 PR 里书面 Approve。详见 `team-division.md` §3.5 第 11 条。
+14. **契约可执行**：`mvn test` 会检查源码路由与 `openapi.yaml` 是否一致、`AuthzWhitelist` 是否有死条目。改接口必须同步 `api-spec.md` + `openapi.yaml`，否则测试红。详见 `team-division.md` §3.6。
 
 ## 6 接口约定速查
 
