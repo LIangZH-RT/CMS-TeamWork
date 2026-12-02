@@ -153,8 +153,8 @@ public class MediaFileCleaner {
      *
      * <p><b>永远返回非 null。</b>之前超过 {@link #MAX_ATTEMPTS} 返回 null，而
      * {@code media_purge_job.next_attempt_at} 是 {@code NOT NULL}（V7），MyBatis-Plus 的
-     * {@code updateById} 默认跳过 null 字段，于是该行保持旧的过期时间、被扫描条件命中却
-     * <b>永远轮不到别的行之外的进展</b>——重试事实上永久停摆，文件再也删不掉。
+     * {@code updateById} 默认跳过 null 字段，于是该行保持旧的过期时间、之后每轮扫描都被命中却
+     * <b>永远不再推进</b>——重试事实上永久停摆，文件再也删不掉。
      * 现在改为封顶 1 小时持续重试，并把「已超过正常重试上限」作为告警条件暴露出来。
      */
     private LocalDateTime backoff(LocalDateTime now, int attempt) {

@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -99,8 +100,16 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(400).body(ApiResponse.error(ErrorCode.PARAM_INVALID));
     }
 
-    /** 缺少必填查询参数、参数类型不匹配。 */
-    @ExceptionHandler({MissingServletRequestParameterException.class, MethodArgumentTypeMismatchException.class})
+    /**
+     * 缺少必填查询参数、参数类型不匹配、缺少 multipart 部件（如 #28 未带 {@code file}）。
+     *
+     * <p>{@link MissingServletRequestPartException} 是 {@code @RequestParam MultipartFile} 缺失时
+     * Spring 抛出的异常，与 {@code MissingServletRequestParameterException} 不同类、不在其继承链上。
+     * 漏掉它会让「上传没带文件」落到 {@code Exception} 兜底返回 500，而 api-spec §10.1 要求 400 PARAM_INVALID。
+     */
+    @ExceptionHandler({MissingServletRequestParameterException.class,
+            MethodArgumentTypeMismatchException.class,
+            MissingServletRequestPartException.class})
     public ResponseEntity<ApiResponse<Object>> handleBadRequest(Exception ex) {
         return ResponseEntity.status(400).body(ApiResponse.error(ErrorCode.PARAM_INVALID));
     }
