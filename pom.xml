@@ -27,6 +27,8 @@
         <aspectj.version>1.9.22.1</aspectj.version>
         <slf4j.version>2.0.16</slf4j.version>
         <logback.version>1.5.16</logback.version>
+        <junit.version>5.11.0</junit.version>
+        <surefire.version>3.5.2</surefire.version>
     </properties>
 
     <dependencies>
@@ -165,6 +167,26 @@
             <artifactId>logback-classic</artifactId>
             <version>${logback.version}</version>
         </dependency>
+
+        <!-- ================= 测试 ================= -->
+        <!--
+            只有契约检查用得到，不引入 MockMvc / Testcontainers（M5 测试暂缓，
+            见 team-division.md §3.7）。这些测试不启动 Spring 容器、不连库，
+            只解析源码与 openapi.yaml，因此 `mvn test` 在任何机器上都能跑。
+        -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>${junit.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- 解析 openapi.yaml：与运行时 Jackson 同族，避免再引入一个 YAML 库 -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.dataformat</groupId>
+            <artifactId>jackson-dataformat-yaml</artifactId>
+            <version>2.19.2</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
@@ -193,6 +215,15 @@
                 <configuration>
                     <failOnMissingWebXml>true</failOnMissingWebXml>
                 </configuration>
+            </plugin>
+            <!--
+                测试由 mvn test 执行。契约检查不启动容器、不连库，失败即构建失败
+                （team-division.md §3.4「建议」改为机器强制）。
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>${surefire.version}</version>
             </plugin>
         </plugins>
     </build>
