@@ -55,13 +55,23 @@ public class MediaRefService {
     /**
      * 同步某篇文章的媒体引用。
      *
-     * @param articleId     文章 id
-     * @param coverMediaId  封面媒体 id，可为 null
-     * @param audioMediaId  音频媒体 id，可为 null
-     * @param inlineMediaIds 正文内联图片 id 集合，可为空
+     * <p><b>{@code inlineMediaIds} 必须传完整集合，不允许传 {@code null}。</b>本方法的语义是
+     * 「这份集合就是文章当前的全部内联图引用」：不在集合里的已关联行会被删除。若允许 {@code null}
+     * 表示「不改内联图」，调用方只改封面时传 null 就会被误读成「清空全部正文图」，且真的会删行删文件——
+     * 这个歧义曾经存在，现在用必填 + 显式空集合消除：要清空就传 {@code List.of()}。
+     *
+     * @param articleId      文章 id
+     * @param coverMediaId   封面媒体 id；{@code null} 表示无封面（会移除原封面）
+     * @param audioMediaId   音频媒体 id；{@code null} 表示无音频（会移除原音频）
+     * @param inlineMediaIds 正文内联图片 id 的<b>完整</b>集合；无内联图传 {@code List.of()}，不可传 {@code null}
      */
     @Transactional
     public void syncReferences(long articleId, Long coverMediaId, Long audioMediaId, Collection<Long> inlineMediaIds) {
+        if (inlineMediaIds == null) {
+            throw new IllegalArgumentException(
+                    "inlineMediaIds 必须是完整集合（无内联图传 List.of()），不接受 null——"
+                            + "null 会被误读为「清空全部正文图」并真的删除媒体行与文件");
+        }
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
         Set<Long> referenced = new HashSet<>();
 
@@ -74,14 +84,12 @@ public class MediaRefService {
             requireOwned(audioMediaId, articleId, MediaUsage.AUDIO);
             referenced.add(audioMediaId);
         }
-        if (inlineMediaIds != null) {
-            for (Long id : inlineMediaIds) {
-                if (id == null) {
-                    throw new ApiException(ErrorCode.MEDIA_REFERENCE_INVALID);
-                }
-                requireOwned(id, articleId, MediaUsage.INLINE_IMAGE);
-                referenced.add(id);
+        for (Long id : inlineMediaIds) {
+            if (id == null) {
+                throw new ApiException(ErrorCode.MEDIA_REFERENCE_INVALID);
             }
+            requireOwned(id, articleId, MediaUsage.INLINE_IMAGE);
+            referenced.add(id);
         }
 
         // 2. 标记为已关联（仅 linked_at 仍为 NULL 的行）；并发清理可能删掉某行，这里再复查一次
