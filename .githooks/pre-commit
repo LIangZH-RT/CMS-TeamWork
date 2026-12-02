@@ -1,0 +1,42 @@
+#!/bin/sh
+#
+# pre-commit：提交前跑接口契约检查。
+#
+# 依据：team-division.md §3.6「契约现在是可执行的」。
+# 只跑两个契约类，不跑全部测试——本阶段没有业务测试，跑全量只是浪费几秒。
+#
+# 安装：
+#   git config core.hooksPath .githooks
+#
+# 跳过（不推荐）：
+#   git commit --no-verify
+
+set -e
+
+# 只在 JDK 21 下跑；Maven 默认可能指向其他 JDK（项目要求 Java 21）。
+JAVA_HOME_DEFAULT="C:/Program Files/Java/latest/jdk-21"
+if [ -n "${CMS_JAVA_HOME:-}" ]; then
+    export JAVA_HOME="$CMS_JAVA_HOME"
+elif [ -d "$JAVA_HOME_DEFAULT" ]; then
+    export JAVA_HOME="$JAVA_HOME_DEFAULT"
+fi
+
+if ! command -v mvn >/dev/null 2>&1; then
+    echo "pre-commit: 未找到 mvn，跳过契约检查" >&2
+    exit 0
+fi
+
+echo "pre-commit: 运行接口契约检查…"
+if ! mvn -o -q -Dtest='OpenApiContractTest,AuthzWhitelistTest' -DfailIfNoTests=false test >/tmp/cms-contract-check.log 2>&1; then
+    echo "" >&2
+    echo "✗ 接口契约检查失败。详情：" >&2
+    echo "  /tmp/cms-contract-check.log" >&2
+    echo "" >&2
+    grep -E "以下路由|不存在该路由|Tests run:" /tmp/cms-contract-check.log >&2 || tail -20 /tmp/cms-contract-check.log >&2
+    echo "" >&2
+    echo "修复：同步 doc/api/openapi.yaml 与 doc/api/api-spec.md，或清理 AuthzWhitelist 的死条目。" >&2
+    echo "依据：team-division.md §3.6。" >&2
+    exit 1
+fi
+
+echo "pre-commit: 接口契约检查通过"
