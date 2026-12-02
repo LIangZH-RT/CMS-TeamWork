@@ -110,6 +110,21 @@
 
 **前台联调待后端**：博客前台目前只跑在契约 mock 上；C / E 交付公开接口（含 `with_facets`、`q`）后，按 `web/mock/handlers.test.js` 的用例对一遍真实接口。登录 / 注册页、编辑端由 A 接着做（2026-11-23 起前端全部归 A）。
 
+**接口契约从「文档」变成「可执行检查」（2026-12-02，PR `chore/contract-guardrails`）**：
+
+起因是两次审核暴露同一个结构问题——规范写得很细，但**没有任何东西把代码拉回去对齐**。#13 的 `MediaView` 缺 `download_url`/`linked`，而 `openapi.yaml` 与 `api-spec.md` 两处都写对了，却没有机制发现；#16 在 G 的包里写了状态机替身，因为规范只定义「谁拥有」，没定义「所有者缺席时怎么办」。
+
+本 PR 做了三件事：
+
+1. **`mvn test` 里加两条契约检查**（`src/test/java/com/cmsteamwork/cms/contract/`）：
+   - `OpenApiContractTest`：源码里每个 `/api/**` 路由必须在 `openapi.yaml` 的 `paths` 里声明。静态扫描源码，不启动容器、不连库。
+   - `AuthzWhitelistTest`：白名单每条登记必须对应真实路由（`/api/public/**` 允许提前登记，其余不许）。堵住「路由改名后白名单留下死条目 → 该路径将来被新建时默认免检」。
+   - 两条检查都实测过会失败并指出文件位置（临时加一条未声明路由验证）。
+2. **`team-division.md §3.5` 新增第 11 条**：依赖未就绪时只允许「端口 + 适配」（在自己包里声明接口，由对方实现适配）或「显式阻塞不合并」，**禁止在对方包内落替代实现**。唯一例外是对方所有者书面 Approve。
+3. **把「建议」改「检查」**：`§3.4` 的「建议不超过 400 行」改为合并条件；`§3.7` 明确契约检查是「暂缓测试」的唯一例外；新增 `.githooks/pre-commit` 与 `.github/workflows/contract.yml`。
+
+**已知局限**：契约检查只覆盖「路由存在性与方法」，不覆盖字段级契约（`required` 列表）。`download_url`/`linked` 那类字段缺失目前仍靠人工。字段级对账需要反射 DTO，留到 M5 接口测试。
+
 ## Next Up
 
 1. 后端 M0：工程骨架、`common/` 与两个注解、V1～V11、MP `delval = "id"` 验证（`team-division.md` §2.4、§4）
