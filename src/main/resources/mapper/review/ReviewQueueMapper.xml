@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+    审核队列查询（归属 D，api-spec §7.1、FR-REVIEW-001）。
+
+    只读联表写在本模块的 XML 里（team-division.md §3.5 第 1 条）：涉及 article（C）、
+    user（B）、category / tag / article_tag（F）、audit_log（H），这里只有 SELECT。
+    手写 SQL 必须显式带 deleted = 0（AGENTS.md §4、INV-12），逻辑删除由 @TableLogic 兜不住 XML。
+
+    两条查询解决一页的数据，避免 N+1：一条分页联表，一条按本页文章 ID 批量取标签。
+-->
+<mapper namespace="com.cmsteamwork.cms.article.review.mapper.ReviewQueueMapper">
+
+    <!--
+        待审核队列。排序固定为「提交时间升序，同一时间按文章 ID 升序」，不可由客户端改（api-spec §7.1）。
+        submitted_at 不存表：取该文章最近一条 SUBMIT 留痕的时间与 ID（= 当前提交轮次）。
+        「最近一条」用相关子查询 MAX(id)，正好命中 audit_log 的
+        idx_audit_article_action_time (article_id, action, created_at, id)，每篇待审核文章只做一次索引定位；
+        不用「全表 GROUP BY 后再连」的派生表，避免随留痕总量增长而整体物化（SQL 专项优化点）。
+    -->
+    <select id="selectQueue" resultType="com.cmsteamwork.cms.article.review.query.ReviewQueueRow">
+        SELECT a.id                     AS id,
+               a.title                  AS title,
+               a.author_id              AS author_id,
+               u.username               AS author_username,
+               a.category_id            AS category_id,
+               c.name                   AS category_name,
+               a.scheduled_publish_time AS scheduled_publish_time,
+               s.created_at             AS submitted_at,
+               s.id                     AS current_submission_id
+          FROM article a
+          JOIN audit_log s ON s.id = (
+                SELECT MAX(al.id)
+                  FROM audit_log al
+                 WHERE al.article_id = a.id
+                   AND al.action = 'SUBMIT'
+          )
+          JOIN `user` u ON u.id = a.author_id
+          JOIN category c ON c.id = a.category_id AND c.deleted = 0
+         WHERE a.status = 'PENDING_REVIEW'
+           AND a.deleted = 0
+        <if test="categoryId != null">
+           AND a.category_id = #{categoryId}
+        </if>
+        <if test="authorId != null">
+           AND a.author_id = #{authorId}
+        </if>
+        <if test="titleLike != null">
+           AND a.title LIKE CONCAT('%', #{titleLike}, '%') ESCAPE '!'
+        </if>
+        <if test="tagIds != null and tagIds.size() > 0">
+           AND a.id IN (
+                SELECT atg.article_id
+                  FROM article_tag atg
+                 WHERE atg.tag_id IN
+                <foreach collection="tagIds" item="tagId" open="(" separator="," close=")">
+                    #{tagId}
+                </foreach>
+                 GROUP BY atg.article_id
+                HAVING COUNT(DISTINCT atg.tag_id) = #{tagCount}
+           )
+        </if>
+         ORDER BY s.created_at ASC, a.id ASC
+    </select>
+
+    <!-- 本页文章引用的标签，一次查完；在 Service 里按 article_id 分组（N+1 落点）。 -->
+    <select id="selectTagsByArticleIds" resultType="com.cmsteamwork.cms.article.review.query.ReviewTagRow">
+        SELECT atg.article_id AS article_id,
+               t.id           AS id,
+               t.name         AS name
+          FROM article_tag atg
+          JOIN tag t ON t.id = atg.tag_id
+         WHERE atg.article_id IN
+        <foreach collection="articleIds" item="articleId" open="(" separator="," close=")">
+            #{articleId}
+        </foreach>
+           AND t.deleted = 0
+         ORDER BY atg.article_id ASC, t.id ASC
+    </select>
+
+</mapper>
