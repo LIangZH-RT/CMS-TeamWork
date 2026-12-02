@@ -86,13 +86,13 @@ public class ReviewActionService {
         if (scheduled == null || !scheduled.isAfter(now)) {
             // 未设预定时间，或预定时间已到达 / 已过：立即发布，不顺延发布时间（BR-PUB-003、BR-PUB-005）
             articleStateMachine.approveToPublished(articleId, now);
-            auditWriter.append(AuditRecord.approve(articleId, actorId, standardId, now, submission));
+            auditWriter.append(AuditRecord.approvePublished(articleId, actorId, standardId, now, submission));
             return new ReviewDecisionView(articleId, ArticleStatus.PUBLISHED, now, scheduled);
         }
 
         // 预定时间在未来：进入待发布，实际发布时间不变（BR-PUB-004）
         articleStateMachine.approveToScheduled(articleId);
-        auditWriter.append(AuditRecord.approve(articleId, actorId, standardId, null, submission));
+        auditWriter.append(AuditRecord.approveScheduled(articleId, actorId, standardId, submission));
         return new ReviewDecisionView(articleId, ArticleStatus.SCHEDULED,
                 article.getPublishedAt(), scheduled);
     }

@@ -9,7 +9,8 @@ import java.time.LocalDateTime;
  *
  * <p>用不可变 record + 静态工厂表达「哪类事件必须有哪些字段」，比一堆可空参数的构造函数更难写错：
  * <ul>
- *   <li>{@link #approve}：必须有审核标准版本与本轮提交；立即发布时另带实际发布时间；</li>
+ *   <li>{@link #approvePublished}：审核通过并立即发布，必须有审核标准版本、本轮提交与实际发布时间；</li>
+ *   <li>{@link #approveScheduled}：审核通过但进入待发布，必须有审核标准版本与本轮提交，不得带实际发布时间；</li>
  *   <li>{@link #reject}：必须有驳回类别、驳回意见、审核标准版本与本轮提交；</li>
  *   <li>{@link #unpublish}：必须有下架原因与审核标准版本，<b>不</b>带提交轮次。</li>
  * </ul>
@@ -22,25 +23,33 @@ public record AuditRecord(AuditAction action,
                           String reason,
                           String rejectCategory,
                           LocalDateTime publishedAt,
-                          Long relatedSubmissionId) {
+                          Long relatedSubmissionId,
+                          boolean publishedImmediately) {
 
-    /** 审核通过：{@code publishedAt} 仅在「立即发布」时非空；进入待发布时为 {@code null}。 */
-    public static AuditRecord approve(long articleId, long actorId, int reviewStandardId,
-                                     LocalDateTime publishedAt, long relatedSubmissionId) {
+    /** 审核通过并立即发布：{@code publishedAt} 必填（AUD-04、SRS §6.6 实际发布时间规则）。 */
+    public static AuditRecord approvePublished(long articleId, long actorId, int reviewStandardId,
+                                               LocalDateTime publishedAt, long relatedSubmissionId) {
         return new AuditRecord(AuditAction.APPROVE, articleId, actorId, reviewStandardId,
-                null, null, publishedAt, relatedSubmissionId);
+                null, null, publishedAt, relatedSubmissionId, true);
+    }
+
+    /** 审核通过但进入待发布：{@code publishedAt} 必须为 {@code null}（AUD-04）。 */
+    public static AuditRecord approveScheduled(long articleId, long actorId, int reviewStandardId,
+                                               long relatedSubmissionId) {
+        return new AuditRecord(AuditAction.APPROVE, articleId, actorId, reviewStandardId,
+                null, null, null, relatedSubmissionId, false);
     }
 
     /** 驳回：类别与意见都必填，意见已由调用方去掉首尾空白并校验非空。 */
     public static AuditRecord reject(long articleId, long actorId, int reviewStandardId,
                                      String rejectCategory, String reason, long relatedSubmissionId) {
         return new AuditRecord(AuditAction.REJECT, articleId, actorId, reviewStandardId,
-                reason, rejectCategory, null, relatedSubmissionId);
+                reason, rejectCategory, null, relatedSubmissionId, false);
     }
 
     /** 下架：原因必填；下架与提交轮次无关，{@code relatedSubmissionId} 为 {@code null}。 */
     public static AuditRecord unpublish(long articleId, long actorId, int reviewStandardId, String reason) {
         return new AuditRecord(AuditAction.UNPUBLISH, articleId, actorId, reviewStandardId,
-                reason, null, null, null);
+                reason, null, null, null, false);
     }
 }

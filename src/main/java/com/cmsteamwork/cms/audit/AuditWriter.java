@@ -94,6 +94,7 @@ public class AuditWriter {
                 requireRelatedSubmission(record);
                 requireAbsent(record.reason(), "AUD-01", "审核通过不写入原因或意见");
                 requireAbsent(record.rejectCategory(), "AUD-02", "审核通过不写入驳回类别");
+                requireApprovePublishTime(record);
             }
             case REJECT -> {
                 requireRelatedSubmission(record);
@@ -119,6 +120,24 @@ public class AuditWriter {
         if (record.relatedSubmissionId() == null) {
             throw new AuditRuleViolationException("AUD-06",
                     "审核通过 / 驳回必须关联管理员查看的提交轮次（BR-AUDIT-005）");
+        }
+    }
+
+    /**
+     * AUD-04 + SRS §6.6：审核通过并立即发布时实际发布时间必填；进入待发布时不得写入。
+     *
+     * <p>「立即发布」由 {@link AuditRecord#approvePublished} / {@link AuditRecord#approveScheduled}
+     * 显式表达，不靠 {@code publishedAt} 是否为空反推——否则调用方漏传时只会静默入库。
+     */
+    private void requireApprovePublishTime(AuditRecord record) {
+        if (record.publishedImmediately()) {
+            if (record.publishedAt() == null) {
+                throw new AuditRuleViolationException("AUD-04",
+                        "审核通过并立即发布必须写入实际发布时间（SRS §6.6）");
+            }
+        } else if (record.publishedAt() != null) {
+            throw new AuditRuleViolationException("AUD-04",
+                    "审核通过但进入待发布时不写入实际发布时间（SRS §6.6）");
         }
     }
 
