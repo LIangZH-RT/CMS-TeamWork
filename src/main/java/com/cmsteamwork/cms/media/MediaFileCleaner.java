@@ -114,7 +114,11 @@ public class MediaFileCleaner {
         job.setLastError(error);
         job.setNextAttemptAt(backoff(now, nextAttempt));
         purgeJobMapper.updateById(job);
-        log.warn("媒体清理重试失败 ({}): {}", nextAttempt, job.getRelativePath());
+        if (nextAttempt >= MAX_ATTEMPTS) {
+            log.error("媒体清理持续失败，已达 {} 次，请人工介入: {}", nextAttempt, job.getRelativePath());
+        } else {
+            log.warn("媒体清理重试失败 ({}): {}", nextAttempt, job.getRelativePath());
+        }
     }
 
     /** 把一条失败路径写入重试表（幂等：相对路径唯一）；在独立事务里执行。 */
@@ -144,15 +148,20 @@ public class MediaFileCleaner {
         });
     }
 
-    /** 指数退避：1→5m, 2→15m, 3→1h, 4→6h, 5→24h, ≥6 放弃（返回 null）。 */
+    /**
+     * 指数退避，上限 1 小时（schema.md §6 步骤 4）。
+     *
+     * <p><b>永远返回非 null。</b>之前超过 {@link #MAX_ATTEMPTS} 返回 null，而
+     * {@code media_purge_job.next_attempt_at} 是 {@code NOT NULL}（V7），MyBatis-Plus 的
+     * {@code updateById} 默认跳过 null 字段，于是该行保持旧的过期时间、被扫描条件命中却
+     * <b>永远轮不到别的行之外的进展</b>——重试事实上永久停摆，文件再也删不掉。
+     * 现在改为封顶 1 小时持续重试，并把「已超过正常重试上限」作为告警条件暴露出来。
+     */
     private LocalDateTime backoff(LocalDateTime now, int attempt) {
         return switch (attempt) {
             case 1 -> now.plusMinutes(5);
             case 2 -> now.plusMinutes(15);
-            case 3 -> now.plusHours(1);
-            case 4 -> now.plusHours(6);
-            case 5 -> now.plusHours(24);
-            default -> null;
+            default -> now.plusHours(1);
         };
     }
 
