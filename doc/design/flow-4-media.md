@@ -6,20 +6,25 @@
 
 ## 4.1 上传：POST /api/articles/{id}/media（#28）
 
+判序（安全语义，api-spec §3、INV-09）：**权限闸 404 → 归属闸 404 → 参数闸 400 → 状态闸 409 → 格式 / 大小 400**。
+参数校验必须晚于归属闸：若先解析 `usage`，「非法 usage 得 400、合法 usage 得 404」的差异本身就成了探测文章是否存在的侧信道。
+
 ```mermaid
 flowchart TD
     A[POST /api/articles/{id}/media<br/>multipart: usage + file] --> B{已登录?<br/>AuthInterceptor}
     B -- 否 --> R1[401 未登录]
-    B -- 是 --> C{权限闸<br/>article:media:create}
+    B -- 是 --> C{权限闸<br/>media:upload<br/>@RequiresPermission}
     C -- 否 --> R2[404 资源不存在]
     C -- 是 --> D[查文章归属与状态]
     D --> E{文章存在 未删除<br/>且作者是本人?}
     E -- 否 --> R2
-    E -- 是 --> F{状态 ∈ DRAFT/REJECTED/UNPUBLISHED?}
+    E -- 是 --> P{参数闸<br/>usage 合法且 file 非空?}
+    P -- 否 --> R4[400 参数非法]
+    P -- 是 --> F{状态 ∈ DRAFT/REJECTED/UNPUBLISHED?}
     F -- 否 --> R3[409 状态冲突]
-    F -- 是 --> G[魔数判定真实格式<br/>MediaMagicDetector]
+    F -- 是 --> G[魔数判定真实格式<br/>MediaMagicDetector<br/>只读头部 16 字节]
     G --> H{格式在 media_format 白名单?}
-    H -- 否 --> R4[400 不支持的格式]
+    H -- 否 --> R4
     H -- 是 --> I{用途与格式大类匹配?<br/>图片↔IMAGE 音频↔AUDIO}
     I -- 否 --> R4
     I -- 是 --> J{大小 ≤ 上限?<br/>图片 5MB / 音频 20MB}
@@ -27,12 +32,13 @@ flowchart TD
     J -- 是 --> K{声明的 Content-Type / 扩展名<br/>与真实格式一致?}
     K -- 否 --> R4
     K -- 是 --> L[生成 storage_key = UUID]
-    L --> M[StorageService 落盘<br/>{cover|inline|audio}/{key}.{ext}]
+    L --> M[StorageService 流式落盘<br/>{cover|inline|audio}/{key}.{ext}]
     M --> N[写 media_file 行<br/>linked_at = NULL]
-    N --> O[201 返回 media 信息]
+    N --> O[201 返回 media 信息<br/>含 url / download_url / linked=false]
 ```
 
 要点：严格「先校验 → 再落盘 → 后写行」；任一校验失败都不落盘、不建资源记录。
+封面 / 音频须用途与格式大类匹配（MEDIA-01）；音频容器只认 `M4A`/`M4B`/`M4P` 音频专用 brand，通用 MP4 容器（`mp42`/`isom`/`avc1`）一律 400（防 mp4 改名 `.m4a` 上传）。
 
 ## 4.2 下载判权：GET /api/media/{id}（#29）与 /{id}/download（#43）
 

@@ -62,9 +62,12 @@ public final class MediaMagicDetector {
             }
         }
         // ISO BMFF (M4A)：4 字节长度 + "ftyp" + brand
+        // 只认音频专用 brand。通用容器 brand（mp42 / isom / avc1 / iso2 …）同时被 MP4 视频使用，
+        // 放行它就等于允许「mp4 改名为 .m4a 上传」，违反 BR-MEDIA-002 的真实格式校验。
+        // 不在白名单内的 brand 落回 null（调用方按 40006 拒绝）。
         if (header.length >= 12 && header[4] == 0x66 && header[5] == 0x74 && header[6] == 0x79 && header[7] == 0x70) {
             String brand = new String(header, 8, 4, java.nio.charset.StandardCharsets.US_ASCII).trim();
-            if (brand.startsWith("M4A") || brand.startsWith("M4B") || brand.startsWith("M4P") || brand.equals("mp42")) {
+            if (brand.startsWith("M4A") || brand.startsWith("M4B") || brand.startsWith("M4P")) {
                 return M4A;
             }
         }
@@ -74,7 +77,7 @@ public final class MediaMagicDetector {
     /** 某格式接受的扩展名集合（小写，不含点），用于扩展名一致性校验。 */
     public static Set<String> acceptedExtensions(String formatCode) {
         return switch (formatCode) {
-            case JPEG -> Set.of("jpg", "jpeg", "jpe");
+            case JPEG -> Set.of("jpg", "jpeg");
             case PNG -> Set.of("png");
             case GIF -> Set.of("gif");
             case WEBP -> Set.of("webp");
@@ -101,7 +104,7 @@ public final class MediaMagicDetector {
         }
         switch (formatCode) {
             case JPEG -> allowed.add("image/jpg");
-            case M4A -> { allowed.add("audio/m4a"); allowed.add("audio/x-m4a"); allowed.add("audio/aac"); }
+            case M4A -> { allowed.add("audio/m4a"); allowed.add("audio/x-m4a"); }
             case MP3 -> { allowed.add("audio/mp3"); allowed.add("audio/x-mp3"); }
             case OGG -> allowed.add("audio/ogg");
             default -> { }

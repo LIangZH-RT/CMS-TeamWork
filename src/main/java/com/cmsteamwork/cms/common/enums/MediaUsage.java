@@ -1,4 +1,4 @@
-package com.cmsteamwork.cms.media.enums;
+package com.cmsteamwork.cms.common.enums;
 
 import com.baomidou.mybatisplus.annotation.EnumValue;
 
@@ -11,8 +11,9 @@ import com.baomidou.mybatisplus.annotation.EnumValue;
  *   <li>{@link #AUDIO} — 文章音频，对应 {@code article.audio_media_id}。</li>
  * </ul>
  *
- * <p>共享枚举本应位于 {@code common/enums}（H 维护），当前 H 尚未合入，E 先在本域内自维护一份，
- * 待 H 的 {@code common} 版本合入后再对齐，避免本模块编译依赖未就绪产物。
+ * <p>按 AGENTS.md §4「枚举在库里与接口里是同一套英文代码」，本枚举是 media 与 article 共用的取值，
+ * 故放在 {@code common/enums}（与 {@code AccountStatus}、{@code PermissionCode} 同处），
+ * 由 E 维护、跨模块只读引用；media 模块不再另建一份。
  */
 public enum MediaUsage {
 

@@ -4,7 +4,7 @@ package com.cmsteamwork.cms.media.dto;
  * 上传媒体时用来做归属 / 状态校验的文章只读投影。
  *
  * <p>只读取上传判权需要的四列，由 media 模块自己的 Mapper 直查（只读 SELECT，
- * 见 AGENTS §3.5.1）。不返回正文等敏感字段，也不经过 MP 逻辑删除过滤，
+ * 见 AGENTS.md §4「表所有权」）。不返回正文等敏感字段，也不经过 MP 逻辑删除过滤，
  * 以便识别“文章已逻辑删除”的情况（此时上传应返回 404）。
  */
 public class ArticleBasics {

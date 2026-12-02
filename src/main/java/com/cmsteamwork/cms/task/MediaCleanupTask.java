@@ -14,8 +14,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -44,29 +44,39 @@ public class MediaCleanupTask {
     private final MediaFormatMapper mediaFormatMapper;
     private final MediaFileCleaner mediaFileCleaner;
     private final TransactionTemplate transactionTemplate;
+    private final Clock clock;
 
     public MediaCleanupTask(MediaFileMapper mediaFileMapper,
                             MediaFormatMapper mediaFormatMapper,
                             MediaFileCleaner mediaFileCleaner,
-                            PlatformTransactionManager transactionManager) {
+                            PlatformTransactionManager transactionManager,
+                            Clock clock) {
         this.mediaFileMapper = mediaFileMapper;
         this.mediaFormatMapper = mediaFormatMapper;
         this.mediaFileCleaner = mediaFileCleaner;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.clock = clock;
     }
 
-    /** 每 {@code cms.media.cleanup-interval}（默认 60s）跑一次，满足“60 秒内完成清理”。 */
-    @Scheduled(fixedDelayString = "${cms.media.cleanup-interval:60000}")
+    /**
+     * 每 {@code cms.media.cleanup-interval}（默认 20s）跑一次，满足 BR-MEDIA-004「满 24 小时后 60 秒内完成清理」。
+     *
+     * <p>间隔必须是 20s 而非 60s：孤儿在 {@code created_at + 24h} 时刻才「到期」，而清理只在每轮开始时
+     * 取一次 {@code now}。用 {@code fixedDelay}（上一轮结束后再等一个间隔）时，最坏延迟 =
+     * 轮询间隔 + 单轮执行时间；取 60s 时最坏延迟必然超过 60s（固定误差已用满），取 20s 才有
+     * ≤ 20s + 单轮的余量，单轮耗时需 < 40s（单实例、孤儿量级的常规值远低于此）。
+     */
+    @Scheduled(fixedDelayString = "${cms.media.cleanup-interval:20000}")
     public void cleanup() {
         int orphans = cleanupUnlinkedOrphans();
-        int retried = mediaFileCleaner.retryDueJobs(LocalDateTime.now(ZoneOffset.UTC));
+        int retried = mediaFileCleaner.retryDueJobs(LocalDateTime.now(clock));
         if (orphans > 0 || retried > 0) {
             log.info("媒体清理：删除孤儿 {} 个，重试失败任务 {} 个", orphans, retried);
         }
     }
 
     private int cleanupUnlinkedOrphans() {
-        LocalDateTime cutoff = LocalDateTime.now(ZoneOffset.UTC).minusHours(ORPHAN_RETENTION_HOURS);
+        LocalDateTime cutoff = LocalDateTime.now(clock).minusHours(ORPHAN_RETENTION_HOURS);
         List<MediaFile> orphans = mediaFileMapper.selectList(
                 new LambdaQueryWrapper<MediaFile>()
                         .isNull(MediaFile::getLinkedAt)

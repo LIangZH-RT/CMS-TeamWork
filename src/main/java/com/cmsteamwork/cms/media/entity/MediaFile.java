@@ -5,7 +5,7 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
-import com.cmsteamwork.cms.media.enums.MediaUsage;
+import com.cmsteamwork.cms.common.enums.MediaUsage;
 
 import java.time.LocalDateTime;
 

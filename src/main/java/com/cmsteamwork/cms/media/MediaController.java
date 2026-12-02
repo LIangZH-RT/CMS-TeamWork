@@ -1,10 +1,7 @@
 package com.cmsteamwork.cms.media;
 
-import com.cmsteamwork.cms.common.ApiException;
 import com.cmsteamwork.cms.common.ApiResponse;
-import com.cmsteamwork.cms.common.ErrorCode;
 import com.cmsteamwork.cms.media.dto.MediaView;
-import com.cmsteamwork.cms.media.enums.MediaUsage;
 import com.cmsteamwork.cms.security.RequiresPermission;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -42,18 +39,21 @@ public class MediaController {
         this.mediaAccessService = mediaAccessService;
     }
 
-    /** #28 上传媒体并返回资源视图（201）。{@code usage} 非法 → 400。 */
+    /**
+     * #28 上传媒体并返回资源视图（201）。
+     *
+     * <p>{@code usage} 的<b>解析在 Service 里做</b>，Controller 只透传原始字符串：
+     * 闸门顺序必须是「归属 404 → 参数 400 → 状态 409」。若在此处先解析 usage，
+     * 非法 usage 会在归属判定之前返回 400，与「文章不存在」的 404 形成可区分差异，
+     * 从而泄露他人文章是否存在（INV-09）。
+     */
     @PostMapping("/api/articles/{id}/media")
     @ResponseStatus(HttpStatus.CREATED)
     @RequiresPermission("media:upload")
     public ApiResponse<MediaView> upload(@PathVariable("id") long articleId,
                                          @RequestParam("usage") String usage,
                                          @RequestParam("file") MultipartFile file) {
-        MediaUsage mediaUsage = MediaService.parseUsage(usage);
-        if (mediaUsage == null) {
-            throw new ApiException(ErrorCode.PARAM_INVALID);
-        }
-        return ApiResponse.ok(mediaService.upload(articleId, mediaUsage, file));
+        return ApiResponse.ok(mediaService.upload(articleId, usage, file));
     }
 
     /** #29 媒体文件出口（内联输出，支持 Range）。任何判权拒绝一律 404。 */

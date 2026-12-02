@@ -6,8 +6,8 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 
 /**
@@ -30,11 +30,14 @@ public class AutoPublishTask {
 
     private final ArticleScheduleMapper articleScheduleMapper;
     private final ObjectProvider<ScheduledPublishGateway> gatewayProvider;
+    private final Clock clock;
 
     public AutoPublishTask(ArticleScheduleMapper articleScheduleMapper,
-                           ObjectProvider<ScheduledPublishGateway> gatewayProvider) {
+                           ObjectProvider<ScheduledPublishGateway> gatewayProvider,
+                           Clock clock) {
         this.articleScheduleMapper = articleScheduleMapper;
         this.gatewayProvider = gatewayProvider;
+        this.clock = clock;
     }
 
     /**
@@ -43,7 +46,7 @@ public class AutoPublishTask {
      */
     @Scheduled(fixedDelayString = "${cms.publish.scan-interval:30000}")
     public void publishDue() {
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        LocalDateTime now = LocalDateTime.now(clock);
         List<Long> due = articleScheduleMapper.selectDueScheduledIds(now);
         if (due.isEmpty()) {
             return;

@@ -1,6 +1,6 @@
 package com.cmsteamwork.cms.media.storage;
 
-import com.cmsteamwork.cms.media.enums.MediaUsage;
+import com.cmsteamwork.cms.common.enums.MediaUsage;
 import org.springframework.core.io.Resource;
 
 import java.io.IOException;

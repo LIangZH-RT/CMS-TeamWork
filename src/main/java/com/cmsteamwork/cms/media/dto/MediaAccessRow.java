@@ -1,6 +1,6 @@
 package com.cmsteamwork.cms.media.dto;
 
-import com.cmsteamwork.cms.media.enums.MediaUsage;
+import com.cmsteamwork.cms.common.enums.MediaUsage;
 
 import java.time.LocalDateTime;
 
