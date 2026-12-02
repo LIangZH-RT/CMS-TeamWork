@@ -104,6 +104,21 @@
 
 **PR #10 待审**：B 组提交 M0 工程骨架、认证 #1～#5 与 RBAC。健康检查已在 API 规格和 OpenAPI 登记。注册与登录支持完整的 8～64 个 Unicode 码点密码，兼容已有 BCrypt 哈希。
 
+**PR #13（E 媒体模块）已合并但未经审核，`fix/media-blocking` 修正其中 5 项 blocking**（2026-12-02）：
+- 魔数判定拒绝被冒充：`mp42` 通用 MP4 brand 不再判为 M4A（此前 `.mp4` 改名 `.m4a` 即可上传，违反 BR-MEDIA-002）；MP3 帧同步改为按位定义校验，ADTS-AAC 不再误判为 MP3。扩展名 / Content-Type 白名单收紧回 SRS §6.4 口径。
+- 上传判序改为「归属闸 404 → 参数 400 → 状态闸 409」，此前 `usage` 格式 400 先于归属 404，非归属者可借此探测文章存在（INV-09）。
+- 上传响应补齐 `download_url` 与 `linked`（api-spec §4.9），此前缺少、且多返回 `linked_at`。
+- `MediaRefService.syncReferences` 的 `inlineMediaIds` 改为必填：此前传 `null` 会被当作「清空全部正文图」并真的删行删文件。
+- 删文件重试不再于第 6 次后静默停摆（`next_attempt_at` 置 null → MP 跳过 → 该行永久滞留）。
+- 缺 multipart 部件改由 `GlobalExceptionHandler` 返回 400，此前落到兜底 500。
+
+**仍未关闭的 #13 问题（不在 `fix/media-blocking` 范围）**：
+- `MediaAccessPolicy` 用 `Role.ADMIN` 判管理员，与 arch §5.3「由 `article:read:all` 推导」不一致。改成权限点需要 #29/#43 先加载权限集——它们是 OPTIONAL_AUTH、不走权限切面，本请求内 `loadedPermissions()` 恒为空；或等 F 的 `ArticleScopeBinder` 提供 scope 上下文。**依赖 F**。
+- #28 缺 `@OperationLog`：该注解由 H 定义，全仓尚无实现。**依赖 H**。
+- `syncReferences` / `deleteAllForArticle` 仍无调用方：需 C 在文章保存 / 删除时接入。**依赖 C**。
+- `ScheduledPublishGateway` 无实现，FR-PUBLISH-002 路径 #10 不成立：**依赖 G**。
+- `media/MediaConfig.java` 另立 `multipartResolver` Bean，与 arch §2.10「由 `WebMvcConfig` 声明」冲突，B 补上后会 Bean 重名。**待 B 确认归属**。
+
 **A 待办（v2.6）**：亲自改写 SRS v2.6 新增章节并填写 `doc/ai-log/A/00-前期文档与前端说明.md`；跟老师确认技术栈名称（D12）。
 
 **前端跟进契约变更（A）**：编辑页要在 #9 带上 `expected_version` 并处理 `40907`；mock 同步补 `version` 字段。v2.6 另需：#5 权限列表驱动菜单、分类树、批量操作按钮、用户管理页、操作日志页、下载按钮，#6 排序参数改为 `字段,方向`、`title` 改 `keyword`（api-spec §17）。
