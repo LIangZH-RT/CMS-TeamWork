@@ -3,6 +3,7 @@
 > 所有者：E（media/），审核 C。对应 `doc/design/README.md` #6。
 > 代码核对：`MediaService.upload`（上传）、`MediaAccessPolicy.loadAndCheckReadable`（下载判权，#29/#43 共用）。
 > 拒绝不泄露存在性：归属闸 / 权限闸失败一律 404，响应体与「资源不存在」逐字节一致（INV-09）。
+> 「管理员」在代码里由 `article:read:all` 权限点判定，不是 `Role.ADMIN`（arch §5.3），图中按权限点标注。
 
 ## 4.1 上传：POST /api/articles/{id}/media（#28）
 
@@ -10,12 +11,14 @@
 flowchart TD
     A[POST /api/articles/{id}/media<br/>multipart: usage + file] --> B{已登录?<br/>AuthInterceptor}
     B -- 否 --> R1[401 未登录]
-    B -- 是 --> C{权限闸<br/>article:media:create}
+    B -- 是 --> C{权限闸<br/>media:upload}
     C -- 否 --> R2[404 资源不存在]
     C -- 是 --> D[查文章归属与状态]
     D --> E{文章存在 未删除<br/>且作者是本人?}
     E -- 否 --> R2
-    E -- 是 --> F{状态 ∈ DRAFT/REJECTED/UNPUBLISHED?}
+    E -- 是 --> E2{usage / file 合法?}
+    E2 -- 否 --> R6[400 参数非法]
+    E2 -- 是 --> F{状态 ∈ DRAFT/REJECTED/UNPUBLISHED?}
     F -- 否 --> R3[409 状态冲突]
     F -- 是 --> G[魔数判定真实格式<br/>MediaMagicDetector]
     G --> H{格式在 media_format 白名单?}
@@ -45,7 +48,7 @@ flowchart TD
     D -- 否 --> R
     D -- 是 --> E{linked_at 非空<br/>且文章 = PUBLISHED?}
     E -- 是 --> OK[允许访问]
-    E -- 否 --> F{当前用户是作者本人<br/>或是管理员?}
+    E -- 否 --> F{当前用户是作者本人<br/>或持有 article:read:all?}
     F -- 是 --> OK
     F -- 否 --> R
     OK --> G[StorageService 读盘返回流<br/>Content-Type 取自 media_format.mime_type<br/>download 接口带 Content-Disposition]

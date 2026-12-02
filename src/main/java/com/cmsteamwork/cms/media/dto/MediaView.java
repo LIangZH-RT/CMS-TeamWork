@@ -19,7 +19,8 @@ public class MediaView {
     private String mimeType;
     private String originalName;
     private Long size;
-    private LocalDateTime linkedAt;
+    private String downloadUrl;
+    private boolean linked;
     private LocalDateTime createdAt;
 
     public Long getMediaId() {
@@ -78,12 +79,20 @@ public class MediaView {
         this.size = size;
     }
 
-    public LocalDateTime getLinkedAt() {
-        return linkedAt;
+    public String getDownloadUrl() {
+        return downloadUrl;
     }
 
-    public void setLinkedAt(LocalDateTime linkedAt) {
-        this.linkedAt = linkedAt;
+    public void setDownloadUrl(String downloadUrl) {
+        this.downloadUrl = downloadUrl;
+    }
+
+    public boolean isLinked() {
+        return linked;
+    }
+
+    public void setLinked(boolean linked) {
+        this.linked = linked;
     }
 
     public LocalDateTime getCreatedAt() {
