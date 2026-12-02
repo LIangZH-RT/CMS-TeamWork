@@ -50,6 +50,9 @@ doc/report/
 doc/ai-log/
 doc/db/
 
+# 设计图导出的 PNG 只进结题报告，不进版本库；图源用 mermaid 维护（doc/design/README.md）
+/ER图-流程图-架构图/*.png
+
 # 媒体文件落盘根目录，不进版本库；必须与 cms.storage.root 的取值保持一致
 # 依据：doc/context/architecture.md §4.2
 /storage/
