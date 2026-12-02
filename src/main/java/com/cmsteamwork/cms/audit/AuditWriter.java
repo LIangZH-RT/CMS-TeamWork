@@ -2,6 +2,7 @@ package com.cmsteamwork.cms.audit;
 
 import com.cmsteamwork.cms.audit.entity.AuditLogEntity;
 import com.cmsteamwork.cms.audit.mapper.AuditLogMapper;
+import com.cmsteamwork.cms.common.AuditRuleViolationException;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
@@ -19,7 +20,7 @@ import java.time.LocalDateTime;
  *   <li><b>只有 append</b>：本类与 {@link AuditLogMapper} 都没有 update / delete 方法；</li>
  *   <li><b>与业务同事务</b>：由调用方（审核 Service）保证 {@code @Transactional}，本类不自己开事务；</li>
  *   <li><b>写入前校验条件必填</b>：数据库只放 3 条关键 CHECK，其余「哪类事件必须有哪些字段」
- *       在这里校验。违反说明调用方代码有错（不是用户输入问题），抛 {@link IllegalStateException}
+ *       在这里校验。违反说明调用方代码有错（不是用户输入问题），抛 {@link AuditRuleViolationException}
  *       → 统一 500，并整体回滚（api-spec §3.3、team-division.md §2.1 H）。</li>
  * </ol>
  *
@@ -43,7 +44,7 @@ public class AuditWriter {
     /**
      * 追加一条留痕。调用方必须已经在事务中（与状态迁移共同成功，SRS §5.6）。
      *
-     * @throws IllegalStateException 条件字段不满足（调用方代码错误）
+     * @throws AuditRuleViolationException 条件字段不满足（调用方代码错误，携带 AUD-01～AUD-08 规则编号）
      */
     public void append(AuditRecord record) {
         validate(record);
@@ -74,61 +75,66 @@ public class AuditWriter {
      */
     private void validate(AuditRecord record) {
         if (record.action() == null) {
-            throw new IllegalStateException("留痕缺少操作类型");
+            throw new AuditRuleViolationException("AUD-08", "留痕缺少操作类型");
         }
         if (record.articleId() <= 0) {
-            throw new IllegalStateException("留痕缺少文章 ID");
+            throw new AuditRuleViolationException("AUD-08", "留痕缺少文章 ID");
         }
         if (record.actorId() == null) {
-            throw new IllegalStateException("用户留痕必须携带操作人账号 ID（BR-AUDIT-004）");
+            throw new AuditRuleViolationException("AUD-08",
+                    "用户留痕必须携带操作人账号 ID（BR-AUDIT-004）");
         }
         if (record.reviewStandardId() == null) {
-            throw new IllegalStateException("审核通过 / 驳回 / 下架必须记录审核标准版本（BR-AUDIT-005）");
+            throw new AuditRuleViolationException("AUD-03",
+                    "审核通过 / 驳回 / 下架必须记录审核标准版本（BR-AUDIT-005）");
         }
 
         switch (record.action()) {
             case APPROVE -> {
                 requireRelatedSubmission(record);
-                requireAbsent(record.reason(), "审核通过不写入原因或意见");
-                requireAbsent(record.rejectCategory(), "审核通过不写入驳回类别");
+                requireAbsent(record.reason(), "AUD-01", "审核通过不写入原因或意见");
+                requireAbsent(record.rejectCategory(), "AUD-02", "审核通过不写入驳回类别");
             }
             case REJECT -> {
                 requireRelatedSubmission(record);
-                requireReason(record.reason(), "驳回意见");
+                requireReason(record.reason(), "AUD-01", "驳回意见");
                 if (record.rejectCategory() == null || record.rejectCategory().isBlank()) {
-                    throw new IllegalStateException("驳回必须记录驳回类别（BR-CONTENT-005）");
+                    throw new AuditRuleViolationException("AUD-02",
+                            "驳回必须记录驳回类别（BR-CONTENT-005）");
                 }
-                requireAbsent(record.publishedAt(), "驳回不写入实际发布时间");
+                requireAbsent(record.publishedAt(), "AUD-04", "驳回不写入实际发布时间");
             }
             case UNPUBLISH -> {
-                requireReason(record.reason(), "下架原因");
-                requireAbsent(record.rejectCategory(), "下架不写入驳回类别");
-                requireAbsent(record.publishedAt(), "下架不写入实际发布时间");
-                requireAbsent(record.relatedSubmissionId(), "下架不关联提交轮次");
+                requireReason(record.reason(), "AUD-01", "下架原因");
+                requireAbsent(record.rejectCategory(), "AUD-02", "下架不写入驳回类别");
+                requireAbsent(record.publishedAt(), "AUD-04", "下架不写入实际发布时间");
+                requireAbsent(record.relatedSubmissionId(), "AUD-06", "下架不关联提交轮次");
             }
-            default -> throw new IllegalStateException(
+            default -> throw new AuditRuleViolationException("AUD-08",
                     "AuditWriter 的最小实现只接受审核结论类留痕，收到：" + record.action());
         }
     }
 
     private void requireRelatedSubmission(AuditRecord record) {
         if (record.relatedSubmissionId() == null) {
-            throw new IllegalStateException("审核通过 / 驳回必须关联管理员查看的提交轮次（BR-AUDIT-005）");
+            throw new AuditRuleViolationException("AUD-06",
+                    "审核通过 / 驳回必须关联管理员查看的提交轮次（BR-AUDIT-005）");
         }
     }
 
-    private void requireReason(String reason, String fieldName) {
+    private void requireReason(String reason, String ruleCode, String fieldName) {
         if (reason == null || reason.isBlank()) {
-            throw new IllegalStateException(fieldName + "必须非空（BR-AUDIT-003）");
+            throw new AuditRuleViolationException(ruleCode, fieldName + "必须非空（BR-AUDIT-003）");
         }
         if (reason.length() > REASON_MAX_LENGTH) {
-            throw new IllegalStateException(fieldName + "超过 " + REASON_MAX_LENGTH + " 字符");
+            throw new AuditRuleViolationException(ruleCode,
+                    fieldName + "超过 " + REASON_MAX_LENGTH + " 字符");
         }
     }
 
-    private void requireAbsent(Object value, String message) {
+    private void requireAbsent(Object value, String ruleCode, String message) {
         if (value != null) {
-            throw new IllegalStateException(message + "（SRS §6.6 字段规则）");
+            throw new AuditRuleViolationException(ruleCode, message + "（SRS §6.6 字段规则）");
         }
     }
 }
