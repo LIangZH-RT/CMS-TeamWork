@@ -106,6 +106,8 @@
 
 **A 待办（v2.6）**：亲自改写 SRS v2.6 新增章节并填写 `doc/ai-log/A/00-前期文档与前端说明.md`；跟老师确认技术栈名称（D12）。
 
+**E 媒体与任务模块（重做中）**：媒体模块 PR #13 未经审核即自合，组织者两轴审核发现 5 项阻塞缺陷（`MediaMagicDetector` 把 MP4 通用容器 `mp42` 当作 M4A、上传闸门「参数 400 先于归属 404」可探测文章存在性、上传响应字段与 api-spec §4.9 契约不符、`syncReferences` 把必填参数当可空、`media_purge_job` 退避返回 null 导致重试永久停摆）、应修项 S1～S9 与文档流程项 D1～D5，要求撤回。已从 `8ee1585` 重开 `fix/e-media-review` 分支：B1～B5 全部修复，独立可处理的 S5～S9、D1、D5、readAll 只读头部优化、枚举迁入 `common/enums`（AGENTS §4）一并完成，`mvn -o -DskipTests clean compile`（JDK 21）通过。**S1～S4 依赖他人（F 的范围上下文、H 的 `@OperationLog`、C 的调用接入、G 的状态机实现）保持现状，在 PR 说明中标注**；`.gitignore` 忽略 `doc/ai-log/` 与 PR 附 ai-log 的矛盾需团队定口径。待重开 PR，由 C + G 审核、A 合并。
+
 **前端跟进契约变更（A）**：编辑页要在 #9 带上 `expected_version` 并处理 `40907`；mock 同步补 `version` 字段。v2.6 另需：#5 权限列表驱动菜单、分类树、批量操作按钮、用户管理页、操作日志页、下载按钮，#6 排序参数改为 `字段,方向`、`title` 改 `keyword`（api-spec §17）。
 
 **前台联调待后端**：博客前台目前只跑在契约 mock 上；C / E 交付公开接口（含 `with_facets`、`q`）后，按 `web/mock/handlers.test.js` 的用例对一遍真实接口。登录 / 注册页、编辑端由 A 接着做（2026-11-23 起前端全部归 A）。
