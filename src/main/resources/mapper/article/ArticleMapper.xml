@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  文章表的写路径（所有者 C）。
+  arch §5.3 第三层要求：内容保存、草稿删除、状态迁移是三条固定语句，
+  每条都在 SQL 里带归属 / 前状态条件——影响行数不是 1 由 Service 映射为 404 / 409。
+  这里刻意不提供「按 id 无条件更新」的方法，也不提供批量更新。
+-->
+<mapper namespace="com.cmsteamwork.cms.article.mapper.ArticleMapper">
+
+    <!--
+      内容保存走这条自定义语句，不经过 MP 的 OptimisticLockerInnerInterceptor：
+      版本条件（WHERE version = ?）与自增（version = version + 1）必须在这里显式写，
+      两条路径各自只加一次。实体上的 @Version 只对 updateById / update 生效
+      （见 ArticleEntity#version 的注释）。
+    -->
+    <update id="updateContent">
+        UPDATE article
+        SET title                   = #{a.title},
+            content                 = #{a.content},
+            excerpt                 = #{a.excerpt},
+            category_id             = #{a.categoryId},
+            cover_media_id          = #{a.coverMediaId,jdbcType=BIGINT},
+            audio_media_id          = #{a.audioMediaId,jdbcType=BIGINT},
+            scheduled_publish_time  = #{a.scheduledPublishTime,jdbcType=TIMESTAMP},
+            version                 = version + 1,
+            updated_at              = #{a.updatedAt,jdbcType=TIMESTAMP}
+        WHERE id = #{a.id}
+          AND author_id = #{a.authorId}
+          AND version = #{expectedVersion}
+          AND deleted = 0
+          AND status IN ('DRAFT', 'REJECTED', 'UNPUBLISHED')
+    </update>
+
+    <update id="softDeleteDraft">
+        UPDATE article
+        SET deleted = id,
+            cover_media_id = NULL,
+            audio_media_id = NULL
+        WHERE id = #{id}
+          AND author_id = #{authorId}
+          AND deleted = 0
+          AND status = 'DRAFT'
+    </update>
+
+    <update id="transition">
+        UPDATE article
+        SET status = #{to}
+        <if test="clearScheduled">
+            , scheduled_publish_time = NULL
+        </if>
+        <if test="scheduledPublishTime != null">
+            , scheduled_publish_time = #{scheduledPublishTime,jdbcType=TIMESTAMP}
+        </if>
+        <if test="publishedAt != null">
+            , published_at = #{publishedAt,jdbcType=TIMESTAMP}
+        </if>
+        WHERE id = #{id}
+          AND status = #{from}
+          AND deleted = 0
+    </update>
+
+    <!--
+      审核流的行锁读取：必须在事务内调用。先锁 article 行、拿到锁内快照（状态、版本、当前轮次），
+      再判定轮次与迁移是否合法，最后 transition + 写留痕，三者同事务（SRS §5.6）。
+      只锁 article 行；audit_log 的轮次查询由 H 在同一事务内执行，不在本语句里。
+    -->
+    <select id="selectForUpdate" resultType="com.cmsteamwork.cms.article.query.ArticleRow">
+        SELECT id,
+               author_id,
+               category_id,
+               title,
+               excerpt,
+               content,
+               cover_media_id,
+               audio_media_id,
+               scheduled_publish_time,
+               status,
+               published_at,
+               created_at,
+               updated_at,
+               version
+        FROM article
+        WHERE id = #{id}
+          AND deleted = 0
+        FOR UPDATE
+    </select>
+
+</mapper>
