@@ -8,7 +8,6 @@ import com.cmsteamwork.cms.article.dto.LatestEventView;
 import com.cmsteamwork.cms.article.dto.LatestRejectionView;
 import com.cmsteamwork.cms.article.dto.LatestUnpublishView;
 import com.cmsteamwork.cms.article.dto.MediaRefView;
-import com.cmsteamwork.cms.article.dto.PageView;
 import com.cmsteamwork.cms.article.dto.TagBriefView;
 import com.cmsteamwork.cms.article.dto.UserBriefView;
 import com.cmsteamwork.cms.article.mapper.ArticleQueryMapper;
@@ -20,6 +19,7 @@ import com.cmsteamwork.cms.article.query.ArticleTagRow;
 import com.cmsteamwork.cms.article.query.ArticleTrailRow;
 import com.cmsteamwork.cms.article.query.StatusCountRow;
 import com.cmsteamwork.cms.common.ApiException;
+import com.cmsteamwork.cms.common.dto.PageResult;
 import com.cmsteamwork.cms.common.enums.ArticleStatus;
 import org.springframework.stereotype.Service;
 
@@ -58,16 +58,16 @@ public class ArticleQueryService {
     }
 
     /** #6 列表：分页 + 多维筛选 + 白名单排序，{@code total} 基于同一过滤条件（X-ISO-03）。 */
-    public PageView<ArticleListItemView> list(ArticleFilter filter, ArticleScopeResolver.Viewer viewer) {
+    public PageResult<ArticleListItemView> list(ArticleFilter filter, ArticleScopeResolver.Viewer viewer) {
         Long scope = viewer.ownerFilter();
         long total = queryMapper.count(filter, scope);
         if (total == 0) {
-            return new PageView<>(List.of(), filter.getPage(), filter.getPageSize(), 0);
+            return new PageResult<>(List.of(), filter.getPage(), filter.getPageSize(), 0);
         }
 
         List<ArticleRow> rows = queryMapper.selectPage(filter, scope, filter.offset(), filter.getPageSize());
         if (rows.isEmpty()) {
-            return new PageView<>(List.of(), filter.getPage(), filter.getPageSize(), total);
+            return new PageResult<>(List.of(), filter.getPage(), filter.getPageSize(), total);
         }
 
         List<Long> ids = rows.stream().map(ArticleRow::getId).toList();
@@ -92,7 +92,7 @@ public class ArticleQueryService {
                     events.get(row.getId()),
                     ArticleActions.of(row.getStatus(), viewer.readAll(), Boolean.TRUE.equals(row.getHasTrail()))));
         }
-        return new PageView<>(items, filter.getPage(), filter.getPageSize(), total);
+        return new PageResult<>(items, filter.getPage(), filter.getPageSize(), total);
     }
 
     /** #8 详情。不在可见范围 → 404，不泄露「存在但不是你的」。 */

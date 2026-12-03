@@ -6,7 +6,6 @@ import com.cmsteamwork.cms.article.dto.ArticleCreateRequest;
 import com.cmsteamwork.cms.article.dto.ArticleUpdateRequest;
 import com.cmsteamwork.cms.article.dto.ArticleView;
 import com.cmsteamwork.cms.article.dto.BatchDeleteRequest;
-import com.cmsteamwork.cms.article.dto.BatchResultView;
 import com.cmsteamwork.cms.article.entity.ArticleEntity;
 import com.cmsteamwork.cms.article.mapper.ArticleQueryMapper;
 import com.cmsteamwork.cms.article.mapper.ArticleTrailMapper;
@@ -15,6 +14,8 @@ import com.cmsteamwork.cms.auth.CurrentUser;
 import com.cmsteamwork.cms.auth.CurrentUserHolder;
 import com.cmsteamwork.cms.common.ApiException;
 import com.cmsteamwork.cms.common.ErrorCode;
+import com.cmsteamwork.cms.common.dto.BatchItemResult;
+import com.cmsteamwork.cms.common.dto.BatchResult;
 import com.cmsteamwork.cms.common.enums.ArticleStatus;
 import com.cmsteamwork.cms.media.MediaRefService;
 import org.springframework.stereotype.Service;
@@ -43,8 +44,9 @@ import java.util.Set;
  *       不会出现「内容存了但引用没同步」的半截状态（FR-MEDIA-001、BR-MEDIA-008）。</li>
  * </ol>
  *
- * <p>校验优先级按 api-spec §6.4 的错误清单落：404 → 409 状态 → 400 参数 → 400 正文 / 引用 →
- * 409 版本。其中「状态冲突优先于版本冲突」是显式要求（两个标签页同时编辑的场景）。
+ * <p>校验优先级按 api-spec §2.3 的固定顺序落：<b>404 归属 → 400 请求格式（含正文结构）→
+ * 409 状态 → 400 依赖存储的内容校验 → 409 版本</b>。其中「状态冲突优先于版本冲突」是显式要求
+ * （两个标签页同时编辑的场景）；「请求格式 400 先于状态 409」对应 §2.3 第 4、5 步。
  */
 @Service
 public class ArticleService {
@@ -123,6 +125,9 @@ public class ArticleService {
         entity.setTitle(title);
         entity.setExcerpt(excerpt);
         entity.setContent(content);
+        // 预定发布时间由内容编辑在创建时设置（SRS §5.5、api-spec §6.2 请求体）。
+        // schema.md §4.4 的标题写「只经 G 的状态机写」，与上述两份文档冲突；
+        // 这里按 SRS / api-spec 实现，冲突已在 #22 评审的重提 PR 描述里标注，待 A 裁决。
         entity.setScheduledPublishTime(request.scheduledPublishTime());
         entity.setStatus(ArticleStatus.DRAFT);
         entity.setVersion(0);
@@ -147,10 +152,9 @@ public class ArticleService {
         if (current == null) {
             throw ApiException.notFound();
         }
-        // 状态闸先于参数校验：待审核 / 待发布 / 已发布的文章，无论请求体是否合法都只返回 409
-        if (!EDITABLE_STATUSES.contains(current.getStatus())) {
-            throw new ApiException(ErrorCode.STATE_CONFLICT);
-        }
+
+        // 请求格式校验（api-spec §2.3 第 4 步）：参数与正文结构的错误先于状态闸，
+        // 否则「待审核 + 空标题」会返回 409，与 #22 评审意见第 6 条指出的口径不符。
         if (request.expectedVersion() == null) {
             throw new ApiException(ErrorCode.PARAM_INVALID);
         }
@@ -167,6 +171,13 @@ public class ArticleService {
         if (check.hasViolation()) {
             throw new ApiException(ErrorCode.CONTENT_REJECTED, check.fieldErrors());
         }
+
+        // 状态闸（api-spec §2.3 第 5 步）：资源可见且请求体合法之后才判状态
+        if (!EDITABLE_STATUSES.contains(current.getStatus())) {
+            throw new ApiException(ErrorCode.STATE_CONFLICT);
+        }
+
+        // 依赖存储的内容校验（api-spec §2.3 第 6 步）：分类是否可选、标签是否存在
         taxonomyGateway.requireSelectableCategory(request.categoryId());
         taxonomyGateway.requireExistingTags(tagIds);
 
@@ -179,6 +190,7 @@ public class ArticleService {
         patch.setContent(content);
         patch.setCoverMediaId(request.coverMediaId());
         patch.setAudioMediaId(request.audioMediaId());
+        // 同 create：预定发布时间按 SRS §5.5 / api-spec §6.4 由编辑设置（schema.md §4.4 标题待裁决）
         patch.setScheduledPublishTime(request.scheduledPublishTime());
         patch.setUpdatedAt(LocalDateTime.now(clock));
 
@@ -211,15 +223,23 @@ public class ArticleService {
     }
 
     /**
-     * #42 批量删除草稿：每个 ID 独立事务，整体恒为 200，逐条结果见 {@code BatchResult}。
+     * #42 批量删除草稿：每个 ID 独立事务，逐条结果见 {@link BatchResult}。
      *
      * <p>批量大小按<b>去重后</b>计算：1～50。他人草稿与不存在同为 40400（BR-BATCH-004）。
+     * 请求体层面的错误（含 {@code article_ids} 里有 {@code null}）是<b>整体 400</b>，
+     * 一条都不执行（api-spec §6.5.1 把 {@code PARAM_INVALID} 列在整体错误里）。
      */
-    public BatchResultView batchDelete(BatchDeleteRequest request) {
+    public BatchResult batchDelete(BatchDeleteRequest request) {
         CurrentUser user = CurrentUserHolder.require();
 
-        List<Long> uniqueIds = new ArrayList<>(new LinkedHashSet<>(
-                request.articleIds() == null ? List.of() : request.articleIds()));
+        List<Long> requestedIds = request.articleIds() == null ? List.of() : request.articleIds();
+        for (Long articleId : requestedIds) {
+            if (articleId == null) {
+                throw new ApiException(ErrorCode.PARAM_INVALID);
+            }
+        }
+
+        List<Long> uniqueIds = new ArrayList<>(new LinkedHashSet<>(requestedIds));
         if (uniqueIds.isEmpty() || uniqueIds.size() > MAX_BATCH_SIZE) {
             throw new ApiException(ErrorCode.BATCH_SIZE_INVALID);
         }
@@ -227,30 +247,23 @@ public class ArticleService {
             throw new ApiException(ErrorCode.CONFIRM_REQUIRED);
         }
 
-        List<BatchResultView.BatchItemView> results = new ArrayList<>(uniqueIds.size());
-        int succeeded = 0;
+        List<BatchItemResult> results = new ArrayList<>(uniqueIds.size());
         for (Long articleId : uniqueIds) {
-            if (articleId == null) {
-                results.add(new BatchResultView.BatchItemView(0L, false,
-                        ErrorCode.PARAM_INVALID.code(), ErrorCode.PARAM_INVALID.message()));
-                continue;
-            }
             try {
                 requiresNewTransaction.execute(status -> {
                     deleteInternal(articleId, user, Boolean.TRUE);
                     return null;
                 });
-                succeeded++;
-                results.add(new BatchResultView.BatchItemView(articleId, true, 0, "OK"));
+                results.add(BatchItemResult.ok(articleId));
             } catch (ApiException ex) {
-                results.add(new BatchResultView.BatchItemView(articleId, false,
+                results.add(BatchItemResult.failed(articleId,
                         ex.getErrorCode().code(), ex.getErrorCode().message()));
             } catch (RuntimeException ex) {
-                results.add(new BatchResultView.BatchItemView(articleId, false,
+                results.add(BatchItemResult.failed(articleId,
                         ErrorCode.INTERNAL_ERROR.code(), ErrorCode.INTERNAL_ERROR.message()));
             }
         }
-        return new BatchResultView(results.size(), succeeded, results.size() - succeeded, results);
+        return BatchResult.of(results);
     }
 
     /**
