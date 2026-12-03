@@ -40,6 +40,12 @@ public class MediaCleanupTask {
     /** 上传后未关联的保留时长：24 小时。 */
     private static final long ORPHAN_RETENTION_HOURS = 24L;
 
+    /**
+     * 单批处理条数。查询必须有上限：孤儿总量不受控，一次 {@code selectList} 全取会让单轮耗时
+     * 随积压线性增长，最坏延迟（{@code 20s + 单轮}）就没有界，BR-MEDIA-004 的「60 秒内」随之落空。
+     */
+    private static final int ORPHAN_BATCH = 200;
+
     private final MediaFileMapper mediaFileMapper;
     private final MediaFormatMapper mediaFormatMapper;
     private final MediaFileCleaner mediaFileCleaner;
@@ -61,12 +67,15 @@ public class MediaCleanupTask {
     /**
      * 每 {@code cms.media.cleanup-interval}（默认 20s）跑一次，满足 BR-MEDIA-004「满 24 小时后 60 秒内完成清理」。
      *
-     * <p>间隔必须是 20s 而非 60s：孤儿在 {@code created_at + 24h} 时刻才「到期」，而清理只在每轮开始时
-     * 取一次 {@code now}。用 {@code fixedDelay}（上一轮结束后再等一个间隔）时，最坏延迟 =
-     * 轮询间隔 + 单轮执行时间；取 60s 时最坏延迟必然超过 60s（固定误差已用满），取 20s 才有
-     * ≤ 20s + 单轮的余量，单轮耗时需 < 40s（单实例、孤儿量级的常规值远低于此）。
+     * <p>间隔必须是 20s 而非 60s：孤儿在 {@code created_at + 24h} 时刻才「到期」，而清理只在每批开始时
+     * 取一次 {@code now}。用 {@code fixedDelay}（上一批结束后再等一个间隔）时，最坏延迟 =
+     * 轮询间隔 + 单批执行时间；取 60s 时最坏延迟必然超过 60s（固定误差已用满），取 20s 才有
+     * ≤ 20s + 单批的余量，单批耗时需 < 40s（单批上限 {@value #ORPHAN_BATCH} 条，常规值远低于此）。
+     *
+     * <p>用专用调度器 {@code mediaTaskScheduler}：默认调度器是单线程，
+     * {@code AutoPublishTask}（{@code application.properties} 中 15s 一轮）会把清理轮次排到后面。
      */
-    @Scheduled(fixedDelayString = "${cms.media.cleanup-interval:20000}")
+    @Scheduled(fixedDelayString = "${cms.media.cleanup-interval:20000}", scheduler = "mediaTaskScheduler")
     public void cleanup() {
         int orphans = cleanupUnlinkedOrphans();
         int retried = mediaFileCleaner.retryDueJobs(LocalDateTime.now(clock));
@@ -75,12 +84,25 @@ public class MediaCleanupTask {
         }
     }
 
+    /** 按批清理孤儿；一批删满说明可能还有积压，继续下一批，但每批都有界。 */
     private int cleanupUnlinkedOrphans() {
+        int deleted = 0;
+        int batch;
+        do {
+            batch = cleanupOneBatch();
+            deleted += batch;
+        } while (batch >= ORPHAN_BATCH);
+        return deleted;
+    }
+
+    private int cleanupOneBatch() {
         LocalDateTime cutoff = LocalDateTime.now(clock).minusHours(ORPHAN_RETENTION_HOURS);
         List<MediaFile> orphans = mediaFileMapper.selectList(
                 new LambdaQueryWrapper<MediaFile>()
                         .isNull(MediaFile::getLinkedAt)
-                        .le(MediaFile::getCreatedAt, cutoff));
+                        .le(MediaFile::getCreatedAt, cutoff)
+                        .orderByAsc(MediaFile::getCreatedAt)
+                        .last("LIMIT " + ORPHAN_BATCH));
         if (orphans.isEmpty()) {
             return 0;
         }
