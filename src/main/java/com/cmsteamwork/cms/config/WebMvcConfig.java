@@ -10,6 +10,8 @@ import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.validation.Validator;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
+import org.springframework.web.multipart.MultipartResolver;
+import org.springframework.web.multipart.support.StandardServletMultipartResolver;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -80,6 +82,21 @@ public class WebMvcConfig implements WebMvcConfigurer {
     @Bean
     public LocalValidatorFactoryBean validator() {
         return new LocalValidatorFactoryBean();
+    }
+
+    /**
+     * multipart 解析器（architecture §2.10：<b>由 {@code WebMvcConfig} 声明</b>）。
+     *
+     * <p>Spring 6 已移除 {@code CommonsMultipartResolver}，改用 Servlet 3.0 的
+     * {@link StandardServletMultipartResolver}；单文件 / 单请求大小上限写在
+     * {@code web.xml} 的 DispatcherServlet {@code <multipart-config>}（单文件 20MB、单请求 25MB），
+     * 按用途的细分上限（图片 5MB / 音频 20MB）由 {@code MediaService} 校验。
+     *
+     * <p>Bean 名必须是约定名 {@code multipartResolver}，DispatcherServlet 按此名查找。
+     */
+    @Bean("multipartResolver")
+    public MultipartResolver multipartResolver() {
+        return new StandardServletMultipartResolver();
     }
 
     @Override

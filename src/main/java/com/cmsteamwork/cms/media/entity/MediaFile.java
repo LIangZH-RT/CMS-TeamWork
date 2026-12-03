@@ -1,11 +1,12 @@
 package com.cmsteamwork.cms.media.entity;
 
+import com.cmsteamwork.cms.media.MediaUsage;
+
 import com.baomidou.mybatisplus.annotation.FieldFill;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
-import com.cmsteamwork.cms.media.enums.MediaUsage;
 
 import java.time.LocalDateTime;
 

@@ -1,4 +1,4 @@
-package com.cmsteamwork.cms.media.enums;
+package com.cmsteamwork.cms.media;
 
 import com.baomidou.mybatisplus.annotation.EnumValue;
 
@@ -11,8 +11,10 @@ import com.baomidou.mybatisplus.annotation.EnumValue;
  *   <li>{@link #AUDIO} — 文章音频，对应 {@code article.audio_media_id}。</li>
  * </ul>
  *
- * <p>共享枚举本应位于 {@code common/enums}（H 维护），当前 H 尚未合入，E 先在本域内自维护一份，
- * 待 H 的 {@code common} 版本合入后再对齐，避免本模块编译依赖未就绪产物。
+ * <p>放在 {@code media/}：全部消费者都在 media 模块与 task 模块的媒体清理任务里（均为 E 负责），
+ * 按 {@code team-division.md} §3.5 第 4 条，只有真正跨模块共享的枚举才归入 {@code common/}（由 H 维护）；
+ * 本枚举不满足该条件，进 {@code common/} 就成了在对方包里新增类。将来 C 需要引用时，
+ * 由 H 在自己的 PR 里迁入 {@code common/enums}。
  */
 public enum MediaUsage {
 

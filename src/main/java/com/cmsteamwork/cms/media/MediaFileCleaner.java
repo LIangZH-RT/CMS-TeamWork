@@ -12,8 +12,8 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.List;
 
@@ -26,23 +26,43 @@ import java.util.List;
  *       业务绝不因文件删除失败而回滚（也不恢复已删行 / 已解引用）；</li>
  *   <li>文件删除失败 → 写一行 {@code media_purge_job}，由定时任务按指数退避重试。</li>
  * </ul>
+ *
+ * <p><b>重试永不停止</b>：{@code media_purge_job.next_attempt_at} 是 NOT NULL（V7）而 MP 默认
+ * 跳过 null 字段，因此退避计算<b>必须始终返回非 null 时间</b>；到达 {@link #ERROR_LOG_THRESHOLD} 次后
+ * 改为每 1 小时重试一次并升级为 error 日志，由人工/运维介入，而不是静默停摆。
+ *
+ * <p>「升级 error」是<b>单一出口</b>：无论失败来自首次记录（{@link #recordPurgeJob}）还是到期重试
+ * （{@link #retryDueJobs}），都经过 {@link #applyFailure}，否则已耗尽阈值的路径再失败一次就会
+ * 绕过 error 日志，又退回静默停摆。
  */
 @Component
 public class MediaFileCleaner {
 
     private static final Logger log = LoggerFactory.getLogger(MediaFileCleaner.class);
-    private static final int MAX_ATTEMPTS = 6;
+
+    /**
+     * 达到该次数后日志升级为 error（任务本身继续每 1 小时重试）。
+     *
+     * <p>不是「最大重试次数」——重试永不停止，这个名字只描述日志级别切换的阈值。
+     */
+    private static final int ERROR_LOG_THRESHOLD = 6;
+
+    /** 超过 {@link #ERROR_LOG_THRESHOLD} 之后的固定重试间隔。 */
+    private static final long CAP_RETRY_HOURS = 1L;
 
     private final StorageService storageService;
     private final MediaPurgeJobMapper purgeJobMapper;
     private final TransactionTemplate transactionTemplate;
+    private final Clock clock;
 
     public MediaFileCleaner(StorageService storageService,
                             MediaPurgeJobMapper purgeJobMapper,
-                            PlatformTransactionManager transactionManager) {
+                            PlatformTransactionManager transactionManager,
+                            Clock clock) {
         this.storageService = storageService;
         this.purgeJobMapper = purgeJobMapper;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.clock = clock;
     }
 
     /**
@@ -110,11 +130,8 @@ public class MediaFileCleaner {
             return;
         }
         int nextAttempt = (job.getAttemptCount() == null ? 0 : job.getAttemptCount()) + 1;
-        job.setAttemptCount(nextAttempt);
-        job.setLastError(error);
-        job.setNextAttemptAt(backoff(now, nextAttempt));
+        applyFailure(job, now, nextAttempt, error);
         purgeJobMapper.updateById(job);
-        log.warn("媒体清理重试失败 ({}): {}", nextAttempt, job.getRelativePath());
     }
 
     /** 把一条失败路径写入重试表（幂等：相对路径唯一）；在独立事务里执行。 */
@@ -124,7 +141,7 @@ public class MediaFileCleaner {
                     new LambdaQueryWrapper<MediaPurgeJob>()
                             .eq(MediaPurgeJob::getRelativePath, relativePath)
                             .last("LIMIT 1"));
-            LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+            LocalDateTime now = LocalDateTime.now(clock);
             if (existing == null) {
                 MediaPurgeJob job = new MediaPurgeJob();
                 job.setRelativePath(relativePath);
@@ -133,18 +150,42 @@ public class MediaFileCleaner {
                 job.setNextAttemptAt(backoff(now, 1));
                 job.setLastError(truncate(error));
                 purgeJobMapper.insert(job);
+                log.warn("媒体清理失败，已记录重试 ({}): {}", 1, relativePath);
             } else {
                 int next = (existing.getAttemptCount() == null ? 0 : existing.getAttemptCount()) + 1;
-                existing.setAttemptCount(next);
-                existing.setNextAttemptAt(backoff(now, next));
-                existing.setLastError(truncate(error));
+                applyFailure(existing, now, next, error);
                 purgeJobMapper.updateById(existing);
             }
             return null;
         });
     }
 
-    /** 指数退避：1→5m, 2→15m, 3→1h, 4→6h, 5→24h, ≥6 放弃（返回 null）。 */
+    /**
+     * 两条失败路径（首次记录 / 到期重试）共用的写回与日志出口。
+     *
+     * <p>只负责改内存对象，持久化由调用方完成——{@code recordPurgeJob} 与 {@code retryOne}
+     * 处在不同的事务边界（各自独立事务），合并写库会打乱「每条互不影响」的语义。
+     */
+    private void applyFailure(MediaPurgeJob job, LocalDateTime now, int attempt, String error) {
+        job.setAttemptCount(attempt);
+        job.setLastError(error);
+        job.setNextAttemptAt(backoff(now, attempt));
+        if (attempt >= ERROR_LOG_THRESHOLD) {
+            // 不再静默：任务仍在重试（每 1 小时），但已达阈值，需要人工介入排查
+            log.error("媒体清理连续失败达 {} 次，转为每 {} 小时重试，请人工处理: path={} 首次失败={} 最近错误={}",
+                    attempt, CAP_RETRY_HOURS, job.getRelativePath(), job.getFirstFailedAt(), job.getLastError());
+        } else {
+            log.warn("媒体清理重试失败 ({}): {}", attempt, job.getRelativePath());
+        }
+    }
+
+    /**
+     * 指数退避：1→5m, 2→15m, 3→1h, 4→6h, 5→24h, ≥6→1h（封顶后持续重试，不再放弃）。
+     *
+     * <p><b>永远返回非 null</b>：{@code media_purge_job.next_attempt_at} 是 NOT NULL，
+     * 而 MyBatis-Plus {@code updateById} 默认跳过 null 字段，若这里返回 null，退避更新会被静默丢弃，
+     * 任务在第 6 次失败后永久停摆、且没有任何日志提示。
+     */
     private LocalDateTime backoff(LocalDateTime now, int attempt) {
         return switch (attempt) {
             case 1 -> now.plusMinutes(5);
@@ -152,7 +193,7 @@ public class MediaFileCleaner {
             case 3 -> now.plusHours(1);
             case 4 -> now.plusHours(6);
             case 5 -> now.plusHours(24);
-            default -> null;
+            default -> now.plusHours(CAP_RETRY_HOURS);
         };
     }
 

@@ -6,8 +6,8 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 
 /**
@@ -30,20 +30,24 @@ public class AutoPublishTask {
 
     private final ArticleScheduleMapper articleScheduleMapper;
     private final ObjectProvider<ScheduledPublishGateway> gatewayProvider;
+    private final Clock clock;
 
     public AutoPublishTask(ArticleScheduleMapper articleScheduleMapper,
-                           ObjectProvider<ScheduledPublishGateway> gatewayProvider) {
+                           ObjectProvider<ScheduledPublishGateway> gatewayProvider,
+                           Clock clock) {
         this.articleScheduleMapper = articleScheduleMapper;
         this.gatewayProvider = gatewayProvider;
+        this.clock = clock;
     }
 
     /**
-     * 每 {@code cms.publish.scan-interval}（默认 30s）扫一次，满足“到期后 60 秒内上线”。
+     * 每 {@code cms.publish.scan-interval} 扫一次，满足“到期后 60 秒内上线”。
+     * {@code application.properties} 把它覆盖为 15s（注解上的 30s 只是缺省值）。
      * 用 fixedDelay 而非 fixedRate：上一轮没跑完不会并发堆积。
      */
     @Scheduled(fixedDelayString = "${cms.publish.scan-interval:30000}")
     public void publishDue() {
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        LocalDateTime now = LocalDateTime.now(clock);
         List<Long> due = articleScheduleMapper.selectDueScheduledIds(now);
         if (due.isEmpty()) {
             return;

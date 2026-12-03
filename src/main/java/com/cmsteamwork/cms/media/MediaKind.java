@@ -1,4 +1,4 @@
-package com.cmsteamwork.cms.media.enums;
+package com.cmsteamwork.cms.media;
 
 import com.baomidou.mybatisplus.annotation.EnumValue;
 

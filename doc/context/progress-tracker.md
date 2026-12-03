@@ -106,6 +106,8 @@
 
 **A 待办（v2.6）**：亲自改写 SRS v2.6 新增章节并填写 `doc/ai-log/A/00-前期文档与前端说明.md`；跟老师确认技术栈名称（D12）。
 
+**E 媒体与任务模块**：PR #20 修复 #13 的 B1～B5 与 S5～S9（`fix/e-media-review`，C + G 审、A 合并）。**S1～S4 仍阻塞**：S1 等 F 的 `ArticleScopeBinder`（归属闸暂由 media 直查 `author_id`）、S2 等 H 的 `@OperationLog`、S3 等 C 接入 `syncReferences`（`null` 现在是 40000）、S4 等 G 的状态机；依赖未就绪期间 PR 保持 Draft（`team-division.md` §3.5 ②）。`doc/ai-log/` 被 `.gitignore` 忽略与「PR 附 ai-log」的约定冲突，待团队定口径。另：#17（已 CLOSED）的 MP3 帧同步 / ADTS-AAC 区分实现更完整，合入 #20 时采纳。
+
 **前端跟进契约变更（A）**：编辑页要在 #9 带上 `expected_version` 并处理 `40907`；mock 同步补 `version` 字段。v2.6 另需：#5 权限列表驱动菜单、分类树、批量操作按钮、用户管理页、操作日志页、下载按钮，#6 排序参数改为 `字段,方向`、`title` 改 `keyword`（api-spec §17）。
 
 **前台联调待后端**：博客前台目前只跑在契约 mock 上；C / E 交付公开接口（含 `with_facets`、`q`）后，按 `web/mock/handlers.test.js` 的用例对一遍真实接口。登录 / 注册页、编辑端由 A 接着做（2026-11-23 起前端全部归 A）。

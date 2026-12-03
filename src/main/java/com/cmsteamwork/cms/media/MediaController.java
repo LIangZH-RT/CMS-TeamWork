@@ -1,10 +1,7 @@
 package com.cmsteamwork.cms.media;
 
-import com.cmsteamwork.cms.common.ApiException;
 import com.cmsteamwork.cms.common.ApiResponse;
-import com.cmsteamwork.cms.common.ErrorCode;
 import com.cmsteamwork.cms.media.dto.MediaView;
-import com.cmsteamwork.cms.media.enums.MediaUsage;
 import com.cmsteamwork.cms.security.RequiresPermission;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -42,18 +39,24 @@ public class MediaController {
         this.mediaAccessService = mediaAccessService;
     }
 
-    /** #28 上传媒体并返回资源视图（201）。{@code usage} 非法 → 400。 */
+    /**
+     * #28 上传媒体并返回资源视图（201）。
+     *
+     * <p><b>两个参数都声明为 {@code required = false}</b>：闸门顺序是「归属 404 → 参数 400 → 状态 409」
+     * （api-spec §2.3、INV-09），而 Spring MVC 在调用 Controller 之前完成参数绑定。若写成必填，
+     * 「缺 usage / 缺 file」会在绑定阶段直接 400，早于归属闸，按状态码差异就能探测他人文章是否存在。
+     * 改为可选后，缺失与非法值都落到 Service 的参数闸（{@code 40000}），与归属 404 的先后才真正成立。
+     *
+     * <p>唯一的例外是容器层面的 {@code MaxUploadSizeExceededException}（解析 multipart 时就已超限），
+     * api-spec §2.3 的 v2.6 注已接受它先于归属闸。
+     */
     @PostMapping("/api/articles/{id}/media")
     @ResponseStatus(HttpStatus.CREATED)
     @RequiresPermission("media:upload")
     public ApiResponse<MediaView> upload(@PathVariable("id") long articleId,
-                                         @RequestParam("usage") String usage,
-                                         @RequestParam("file") MultipartFile file) {
-        MediaUsage mediaUsage = MediaService.parseUsage(usage);
-        if (mediaUsage == null) {
-            throw new ApiException(ErrorCode.PARAM_INVALID);
-        }
-        return ApiResponse.ok(mediaService.upload(articleId, mediaUsage, file));
+                                         @RequestParam(value = "usage", required = false) String usage,
+                                         @RequestParam(value = "file", required = false) MultipartFile file) {
+        return ApiResponse.ok(mediaService.upload(articleId, usage, file));
     }
 
     /** #29 媒体文件出口（内联输出，支持 Range）。任何判权拒绝一律 404。 */
