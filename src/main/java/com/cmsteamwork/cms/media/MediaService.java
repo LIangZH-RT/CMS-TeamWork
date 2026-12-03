@@ -14,6 +14,8 @@ import com.cmsteamwork.cms.media.mapper.ArticleReadMapper;
 import com.cmsteamwork.cms.media.mapper.MediaFileMapper;
 import com.cmsteamwork.cms.media.mapper.MediaFormatMapper;
 import com.cmsteamwork.cms.media.storage.StorageService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -36,6 +38,8 @@ import java.util.UUID;
  */
 @Service
 public class MediaService {
+
+    private static final Logger log = LoggerFactory.getLogger(MediaService.class);
 
     /** 允许上传并关联媒体的文章状态（FR-MEDIA-001 ①）。 */
     private static final Set<String> UPLOADABLE_STATUSES = Set.of("DRAFT", "REJECTED", "UNPUBLISHED");
@@ -124,9 +128,10 @@ public class MediaService {
         try (InputStream in = file.getInputStream()) {
             relativePath = storageService.store(mediaUsage, storageKey, format.getExtension(), in, size);
         } catch (IOException | IllegalStateException e) {
-            // IllegalStateException：容器（如 Tomcat）在请求结束后会删除 multipart 临时文件，
-            // 此后 Part.getInputStream() 会抛它；这里一并归为落盘失败，避免变成 500 泄漏细节
-            throw new RuntimeException("媒体落盘失败: " + e.getMessage(), e);
+            // 磁盘 / 容器故障不是请求参数问题：统一按 500 处理，与 readHeader 的同一异常保持同一语义。
+            // 常见起因：多部件临时文件已被容器删除、存储目录不可写。日志留堆栈，响应体由 ApiResponse 屏蔽细节。
+            log.error("媒体落盘失败: articleId={}", articleId, e);
+            throw new ApiException(ErrorCode.INTERNAL_ERROR);
         }
 
         String originalName = sanitizeOriginalName(file.getOriginalFilename());
@@ -173,7 +178,9 @@ public class MediaService {
         try (InputStream in = file.getInputStream()) {
             return in.readNBytes(maxBytes);
         } catch (IOException | IllegalStateException e) {
-            throw new ApiException(ErrorCode.PARAM_INVALID);
+            // 与第 8 步落盘同一语义：读不到字节是服务端 / 容器故障，不是参数错误
+            log.error("读取上传文件头失败: name={}", file.getOriginalFilename(), e);
+            throw new ApiException(ErrorCode.INTERNAL_ERROR);
         }
     }
 
