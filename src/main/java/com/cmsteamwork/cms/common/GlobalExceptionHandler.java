@@ -52,6 +52,18 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.of(errorCode, ex.getData()));
     }
 
+    /**
+     * 留痕字段规则被违反（AUD-01～08）：调用方代码错误，记录规则编号后整体回滚（schema §6.2）。
+     *
+     * <p><b>归属 H</b>（{@code common/}）；本分支提交它是为了让 {@code audit/AuditWriter} 能编译，
+     * 待 H 认领（见 {@code audit/package-info.java} 的 TEAM-ACK 说明）。
+     */
+    @ExceptionHandler(AuditRuleViolationException.class)
+    public ResponseEntity<ApiResponse<Object>> handleAuditRuleViolation(AuditRuleViolationException ex) {
+        log.error("留痕字段规则被违反：{}", ex.ruleCode(), ex);
+        return ResponseEntity.status(500).body(ApiResponse.error(ErrorCode.INTERNAL_ERROR));
+    }
+
     /** 不存在的路径 / 不存在的静态资源：一律 404，不论是否登录。 */
     @ExceptionHandler({NoHandlerFoundException.class, NoResourceFoundException.class})
     public ResponseEntity<ApiResponse<Void>> handleNoHandler(Exception ex) {

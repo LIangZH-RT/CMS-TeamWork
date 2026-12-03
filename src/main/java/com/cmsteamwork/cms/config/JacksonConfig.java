@@ -55,6 +55,9 @@ public class JacksonConfig {
         mapper.enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
         // 时间是 LocalDateTime，不做上下文时区调整，避免偏移被悄悄改掉
         mapper.disable(DeserializationFeature.ADJUST_DATES_TO_CONTEXT_TIME_ZONE);
+        // 整数不得从小数截断：{"submission_id": 9031.9} 必须 400 40010，不能静默变成 9031。
+        // 关闭后抛 InvalidFormatException（JsonMappingException 子类），由全局异常处理按字段名判定。
+        mapper.disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT);
         // 空值语义：SRS §6.6 / api-spec §1.2 要求“不存在”的字段返回 null，不得省略
         mapper.setSerializationInclusion(JsonInclude.Include.ALWAYS);
         return mapper;

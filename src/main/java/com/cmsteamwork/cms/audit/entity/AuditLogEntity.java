@@ -3,6 +3,7 @@ package com.cmsteamwork.cms.audit.entity;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.cmsteamwork.cms.common.enums.AuditAction;
 
 import java.time.LocalDateTime;
 
@@ -22,8 +23,8 @@ public class AuditLogEntity {
 
     private Long articleId;
 
-    /** 取值域见 {@link com.cmsteamwork.cms.common.enums.AuditAction}。 */
-    private String action;
+    /** 取值域见 {@link com.cmsteamwork.cms.common.enums.AuditAction}；{@code @EnumValue} 让 MP 读写 {@code code()}。 */
+    private AuditAction action;
 
     /** {@code USER} / {@code SYSTEM}；审核流写出的都是 {@code USER}。 */
     private String actorType;
@@ -64,11 +65,11 @@ public class AuditLogEntity {
         this.articleId = articleId;
     }
 
-    public String getAction() {
+    public AuditAction getAction() {
         return action;
     }
 
-    public void setAction(String action) {
+    public void setAction(AuditAction action) {
         this.action = action;
     }
 

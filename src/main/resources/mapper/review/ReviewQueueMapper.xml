@@ -15,6 +15,8 @@
     <!--
         待审核队列。排序固定为「提交时间升序，同一时间按文章 ID 升序」，不可由客户端改（api-spec §7.1）。
         submitted_at 不存表：取该文章最近一条 SUBMIT 留痕的时间与 ID（= 当前提交轮次）。
+        状态与操作类型由 Service 传入枚举值（{@code ArticleStatus} / {@code AuditAction} 归 H），
+        XML 里不硬编码字面量。关键字筛选匹配标题或摘要（BR-SEARCH-001），分类筛选含子分类（BR-SEARCH-008）。
         「最近一条」用相关子查询 MAX(id)，正好命中 audit_log 的
         idx_audit_article_action_time (article_id, action, created_at, id)，每篇待审核文章只做一次索引定位；
         不用「全表 GROUP BY 后再连」的派生表，避免随留痕总量增长而整体物化（SQL 专项优化点）。
@@ -34,20 +36,27 @@
                 SELECT MAX(al.id)
                   FROM audit_log al
                  WHERE al.article_id = a.id
-                   AND al.action = 'SUBMIT'
+                   AND al.action = #{submitAction}
           )
           JOIN `user` u ON u.id = a.author_id
           JOIN category c ON c.id = a.category_id AND c.deleted = 0
-         WHERE a.status = 'PENDING_REVIEW'
+         WHERE a.status = #{pendingReviewStatus}
            AND a.deleted = 0
         <if test="categoryId != null">
-           AND a.category_id = #{categoryId}
+           <!-- BR-SEARCH-008：按一级分类筛选时包含其子分类；分类最多 2 级（BR-TAX-006） -->
+           AND (a.category_id = #{categoryId}
+                OR a.category_id IN (SELECT child.id
+                                       FROM category child
+                                      WHERE child.parent_id = #{categoryId}
+                                        AND child.deleted = 0))
         </if>
         <if test="authorId != null">
            AND a.author_id = #{authorId}
         </if>
-        <if test="titleLike != null">
-           AND a.title LIKE CONCAT('%', #{titleLike}, '%') ESCAPE '!'
+        <if test="keywordLike != null">
+           <!-- BR-SEARCH-001：关键字匹配标题或摘要，不做正文检索 -->
+           AND (a.title   LIKE CONCAT('%', #{keywordLike}, '%') ESCAPE '!'
+             OR a.excerpt LIKE CONCAT('%', #{keywordLike}, '%') ESCAPE '!')
         </if>
         <if test="tagIds != null and tagIds.size() > 0">
            AND a.id IN (

@@ -51,7 +51,7 @@ public class AuditWriter {
 
         AuditLogEntity row = new AuditLogEntity();
         row.setArticleId(record.articleId());
-        row.setAction(record.action().code());
+        row.setAction(record.action());
         row.setActorType(ACTOR_TYPE_USER);
         row.setActorId(record.actorId());
         row.setCreatedAt(LocalDateTime.now(clock));
@@ -116,10 +116,24 @@ public class AuditWriter {
         }
     }
 
+    /**
+     * AUD-06（schema.md §6.2）：{@code related_submission_id} 必须指向<b>同一篇文章</b>的<b>本轮</b> SUBMIT。
+     *
+     * <p>只判非空是不够的：传错文章、传上一轮的轮次，都会让「一次提交只能有一个审核结论」
+     * 与「旧页面不能审新一轮」这两条约束在库里失效（SRS §5.6、BR-AUDIT-005）。
+     * 唯一键 {@code uk_audit_submission_once} 只挡住「同一轮两次结论」，
+     * 挡不住「拿 A 文章的轮次去核 B 文章」。
+     */
     private void requireRelatedSubmission(AuditRecord record) {
-        if (record.relatedSubmissionId() == null) {
+        Long relatedSubmissionId = record.relatedSubmissionId();
+        if (relatedSubmissionId == null) {
             throw new AuditRuleViolationException("AUD-06",
                     "审核通过 / 驳回必须关联管理员查看的提交轮次（BR-AUDIT-005）");
+        }
+        Long currentSubmissionId = auditLogMapper.selectCurrentSubmissionId(record.articleId());
+        if (!relatedSubmissionId.equals(currentSubmissionId)) {
+            throw new AuditRuleViolationException("AUD-06",
+                    "关联的提交轮次不属于该文章的本轮提交（SRS §5.6）");
         }
     }
 
