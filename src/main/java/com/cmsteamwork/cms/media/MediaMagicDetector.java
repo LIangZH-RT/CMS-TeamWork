@@ -1,6 +1,7 @@
 package com.cmsteamwork.cms.media;
 
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -74,42 +75,45 @@ public final class MediaMagicDetector {
         return null;
     }
 
+    /**
+     * 每种格式接受的扩展名与 mime 别名（小写，不含点 / 不含参数）。
+     *
+     * <p>扩展名一致性与 Content-Type 一致性都查这一张表——原本是两处并列的 {@code switch (formatCode)}，
+     * 加一种格式要改两处、容易漏掉一边。字典里登记的 mime 仍是基准，这里只放「额外放宽的别名」。
+     */
+    private record FormatSpec(Set<String> extensions, Set<String> mimeAliases) {
+    }
+
+    private static final Map<String, FormatSpec> SPECS = Map.of(
+            JPEG, new FormatSpec(Set.of("jpg", "jpeg"), Set.of("image/jpg")),
+            PNG, new FormatSpec(Set.of("png"), Set.of()),
+            GIF, new FormatSpec(Set.of("gif"), Set.of()),
+            WEBP, new FormatSpec(Set.of("webp"), Set.of()),
+            MP3, new FormatSpec(Set.of("mp3"), Set.of("audio/mp3", "audio/x-mp3")),
+            M4A, new FormatSpec(Set.of("m4a", "m4b", "m4p"), Set.of("audio/m4a", "audio/x-m4a")),
+            WAV, new FormatSpec(Set.of("wav", "wave"), Set.of()),
+            OGG, new FormatSpec(Set.of("ogg", "oga"), Set.of("audio/ogg")));
+
     /** 某格式接受的扩展名集合（小写，不含点），用于扩展名一致性校验。 */
     public static Set<String> acceptedExtensions(String formatCode) {
-        return switch (formatCode) {
-            case JPEG -> Set.of("jpg", "jpeg");
-            case PNG -> Set.of("png");
-            case GIF -> Set.of("gif");
-            case WEBP -> Set.of("webp");
-            case MP3 -> Set.of("mp3");
-            case M4A -> Set.of("m4a", "m4b", "m4p");
-            case WAV -> Set.of("wav", "wave");
-            case OGG -> Set.of("ogg", "oga");
-            default -> Set.of();
-        };
+        FormatSpec spec = SPECS.get(formatCode);
+        return spec == null ? Set.of() : spec.extensions();
     }
 
     /**
      * 校验请求头声明的 Content-Type 与判定结果一致。声明为空时跳过（无可比对项）。
-     * 字典里登记的 mime 是基准，另放宽少量常见别名（如 audio/m4a、image/jpg）。
+     * 字典里登记的 mime 是基准，另放宽少量常见别名（见 {@link #SPECS}）。
      */
     public static boolean isContentTypeConsistent(String formatCode, String declaredMimeType, String dictMimeType) {
         if (declaredMimeType == null || declaredMimeType.isBlank()) {
             return true;
         }
         String declared = declaredMimeType.split(";")[0].trim().toLowerCase(Locale.ROOT);
-        Set<String> allowed = new java.util.HashSet<>();
-        if (dictMimeType != null) {
-            allowed.add(dictMimeType.toLowerCase(Locale.ROOT));
+        if (dictMimeType != null && declared.equals(dictMimeType.toLowerCase(Locale.ROOT))) {
+            return true;
         }
-        switch (formatCode) {
-            case JPEG -> allowed.add("image/jpg");
-            case M4A -> { allowed.add("audio/m4a"); allowed.add("audio/x-m4a"); }
-            case MP3 -> { allowed.add("audio/mp3"); allowed.add("audio/x-mp3"); }
-            case OGG -> allowed.add("audio/ogg");
-            default -> { }
-        }
-        return allowed.contains(declared);
+        FormatSpec spec = SPECS.get(formatCode);
+        return spec != null && spec.mimeAliases().contains(declared);
     }
 
     /** 从原始文件名里取下划线后的扩展名（小写，不含点）；无扩展名返回空串。 */
