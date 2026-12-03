@@ -1,5 +1,6 @@
 package com.cmsteamwork.cms.common;
 
+import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -51,6 +52,18 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.of(errorCode, ex.getData()));
     }
 
+    /**
+     * 留痕字段规则被违反（AUD-01～08）：调用方代码错误，记录规则编号后整体回滚（schema §6.2）。
+     *
+     * <p><b>归属 H</b>（{@code common/}）；本分支提交它是为了让 {@code audit/AuditWriter} 能编译，
+     * 待 H 认领（见 {@code audit/package-info.java} 的 TEAM-ACK 说明）。
+     */
+    @ExceptionHandler(AuditRuleViolationException.class)
+    public ResponseEntity<ApiResponse<Object>> handleAuditRuleViolation(AuditRuleViolationException ex) {
+        log.error("留痕字段规则被违反：{}", ex.ruleCode(), ex);
+        return ResponseEntity.status(500).body(ApiResponse.error(ErrorCode.INTERNAL_ERROR));
+    }
+
     /** 不存在的路径 / 不存在的静态资源：一律 404，不论是否登录。 */
     @ExceptionHandler({NoHandlerFoundException.class, NoResourceFoundException.class})
     public ResponseEntity<ApiResponse<Void>> handleNoHandler(Exception ex) {
@@ -63,7 +76,7 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(404).body(ApiResponse.notFound());
     }
 
-    /** 请求体无法解析：未知字段 → 40001 FIELD_NOT_WRITABLE；其余（类型错、时间不带偏移）→ 40000。 */
+    /** 请求体无法解析：未知字段 → 40001 FIELD_NOT_WRITABLE；提交轮次字段 → 40010；其余 → 40000。 */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiResponse<Object>> handleNotReadable(HttpMessageNotReadableException ex) {
         Throwable cause = ex.getCause();
@@ -77,7 +90,23 @@ public class GlobalExceptionHandler {
             return ResponseEntity.status(400)
                     .body(ApiResponse.of(ErrorCode.FIELD_NOT_WRITABLE, data));
         }
+        // api-spec §3.3 40010：提交轮次标识「格式无效」也包括 JSON 类型解析失败，
+        // 只认 submission_id / submissionId 这一个字段，不扩大到其他反序列化错误。
+        if (cause instanceof JsonMappingException mapping && isSubmissionIdField(mapping)) {
+            return ResponseEntity.status(400).body(ApiResponse.error(ErrorCode.SUBMISSION_ID_INVALID));
+        }
         return ResponseEntity.status(400).body(ApiResponse.error(ErrorCode.PARAM_INVALID));
+    }
+
+    /** 解析失败的位置是否落在提交轮次字段上（批量请求里的 {@code items[i].submission_id} 同样命中）。 */
+    private static boolean isSubmissionIdField(JsonMappingException ex) {
+        for (JsonMappingException.Reference reference : ex.getPath()) {
+            String fieldName = reference.getFieldName();
+            if (fieldName != null && fieldName.replace("_", "").equalsIgnoreCase("submissionId")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** {@code @Valid} 校验失败：400，带上字段明细（api-spec §1.4）。 */

@@ -22,6 +22,15 @@
 
 ## Completed
 
+**2026-12-02 代码评审修复（S4～S6）** —— 按评审逐项修复并各自独立提交：
+- **跨域协作边界文档**：新增 `doc/context/module-boundaries.md`，把 `AGENTS.md` §5 第 13 条展开为「包 / 文件 / 表」三类边界、跨域调用规则、依赖未就绪时的端口 + 适配与 PR 自查清单；`AGENTS.md` 文档地图与第 13 条已加引用。
+- **设计图 PNG 退出跟踪**：`ER图-流程图-架构图/` 下三张导出 PNG 不再被 git 跟踪并加入 `.gitignore`，本地文件保留；图源仍按 `doc/design/README.md` 用 mermaid 维护。
+- **S5 留痕异常**：新增 `common/AuditRuleViolationException(ruleCode, message)`（放 `common/` 以满足「common 不依赖业务包」），`AuditWriter` 的 AUD-01～08 校验改为抛它并携带规则编号；`GlobalExceptionHandler` 记录规则号后返回 `500 50000`。
+- **提交轮次解析错误**：`{"submission_id":"abc"}` 这类请求体解析失败现落到 `400 40010 SUBMISSION_ID_INVALID`，只认 `submission_id` / `submissionId` 字段，其余反序列化错误仍为 40000 / 40001。
+- **立即发布时间校验**：`AuditRecord` 用 `approvePublished` / `approveScheduled` 显式表达发布方式，`AuditWriter` 按 AUD-04 拒绝「立即发布却没有实际发布时间」与「待发布却带了发布时间」。
+- **S4 仍未完成**：`@OperationLog` 注解在全仓（含所有远端分支）都不存在，属 H 尚未合入；按 `AGENTS.md` §5 第 13 条不在 `common/` / `audit/` 自造替身，`ReviewController` 的 `TODO(H)` 保留，等 H 合入后再补 5 个写接口。
+- **S1～S3**：S2 的 `AuditWriter` / `AuditTrailQuery` / `AuditLogEntity` / `AuditLogMapper` 已在 `audit/`，S3 的 `ArticleStatus` / `AuditAction` 已在 `common/enums/`，均符合归属；S1 仍阻塞——`article/flow` 的状态机替身要改为经 C 的 `ArticleRepository.transition*`，但 C 的实现尚未提供，不自造。
+
 **需求基线（历史：v2.5 冻结记录；当前基线为 v2.6，见上文）** —— `CMS-SRS.md` v2.5；`doc/context/project-overview.md` 为背景记录。v2.5 修正六项 P1 复审发现并冻结基线（审核-发布责任与原子性、列表最近驳回/下架展示、正文图片引用与危险协议、留痕字段条件必填、媒体真实格式校验、会话安全基线）。
 - 62 条业务规则（10 组）、6 个文章状态、11 条状态迁移路径、5 条禁止路径、1 条全流程不变量、7 类留痕、17 条必须失败的组合
 - 测试环境账号口径：内容编辑可注册入口直接注册并立即启用；管理员不开放注册，每库初始化时创建且仅一个；不提供密码找回/邮件验证/自助改密
@@ -151,6 +160,7 @@
 | 9 | AOP 权限闸后，请求体格式 400 先于权限 / 归属 404（api-spec §16-#17） | 暂定接受，A、B 在 M1 前确认 |
 | 10 | `@TableLogic(delval = "id")` 在所用 MP 版本是否生效 | B 在 M0 验证；不行用 `setSql("deleted = id")` |
 | 11 | JDK 版本：architecture 写 Java 21，v2.6 方案的部署说明写 JDK 17 | **已决（2026-11-23，T6）**：JDK 21 + Spring Framework 6.2 + Tomcat 10.1 |
+| 12 | S1：`article/flow` 的 `ArticleStateMachine` 替身仍直接写 `article.status` | **阻塞**：C 的 `ArticleRepository.transition*` 尚未提供；按 `AGENTS.md` §5 第 13 条不自造，等 C 合入后删除替身并改调用 |
 
 ## Architecture Decisions
 
@@ -231,7 +241,7 @@
 - 本文件**不记提交号**：本仓库历史会被变基／改写（2026-10-10 一次 `amend` 就把已写下的哈希作废了），哈希留不住，记了反而变成悬空引用。
 - 历史里那条 `Revert "create project"` 是事故残留，**不是有人故意清空项目**。
 
-**文件清单**：`CMS-SRS.md`（根目录，**唯一主文档**）；`AGENTS.md`；`doc/api/`（api-spec + openapi）；`doc/context/` 下 5 份（project-overview / architecture / progress-tracker / git-standards / team-division）；`doc/db/`（schema + schema-reference.sql）；`doc/ai-log/`（AI 过程记录）；`doc/design/README.md`（设计图清单）；`doc/design/traceability-check.py`（已暂停使用）；`doc/reference/chatgpt-srs-conversation.md`（**缺失**）。
+**文件清单**：`CMS-SRS.md`（根目录，**唯一主文档**）；`AGENTS.md`；`doc/api/`（api-spec + openapi）；`doc/context/` 下 6 份（project-overview / architecture / progress-tracker / git-standards / team-division / module-boundaries）；`doc/db/`（schema + schema-reference.sql）；`doc/ai-log/`（AI 过程记录）；`doc/design/README.md`（设计图清单）；`doc/design/traceability-check.py`（已暂停使用）；`doc/reference/chatgpt-srs-conversation.md`（**缺失**）。
 已删除、不要再引用：`doc/requirements/*.md`、`doc/design/database-design.md`。
 
 **仍未恢复**：`doc/reference/chatgpt-srs-conversation.md`（需求原始输入归档，18 轮）。多个文档仍引用它，但它从未出现在任何一次提交历史里。它是"这条规则当初为什么这么定"的最终依据——缺了它，后续任何规则复核都只能靠现有文档自证，而现有文档自证恰恰是今天两处缺口得以长期存在的条件。**用户已表示暂不处理。**
