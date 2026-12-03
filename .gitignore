@@ -76,3 +76,7 @@ web/.env*.local
 Thumbs.db
 ehthumbs.db
 desktop.ini
+
+# 本地 IDE / 评审移交的临时文件（不入库）
+.openidea/
+.review-handoff/
