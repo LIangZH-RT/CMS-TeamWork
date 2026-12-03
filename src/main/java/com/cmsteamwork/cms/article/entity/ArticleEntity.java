@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.Version;
 import com.cmsteamwork.cms.common.enums.ArticleStatus;
 
 import java.time.LocalDateTime;
@@ -63,7 +64,19 @@ public class ArticleEntity {
     @TableField(value = "updated_at", fill = FieldFill.INSERT_UPDATE)
     private LocalDateTime updatedAt;
 
-    /** 内容版本号（乐观锁）：创建为 0，每次内容保存成功 +1，流程动作不变。 */
+    /**
+     * 内容版本号（乐观锁）：创建为 0，每次内容保存成功 +1，流程动作不变。
+     *
+     * <p>{@link Version} 是给 MP 内置更新方法（{@code updateById} / {@code update}）用的：
+     * {@code MybatisPlusConfig} 注册了 {@code OptimisticLockerInnerInterceptor}，
+     * 没有这个注解，拦截器对内置更新不生效（schema.md §3、architecture.md §5.3 均按 {@code @Version} 描述）。
+     *
+     * <p>当前的内容保存走 {@code ArticleMapper.xml#updateContent} 这条自定义语句，
+     * <b>不经过该拦截器</b>，所以 {@code version = version + 1} 与 {@code AND version = ?}
+     * 必须在那条 SQL 里显式写。两条路径各自只自增一次，不会重复累加；
+     * 若今后改用 {@code updateById}，则要删掉 XML 里的自增，改由拦截器负责。
+     */
+    @Version
     private Integer version;
 
     public Long getId() {

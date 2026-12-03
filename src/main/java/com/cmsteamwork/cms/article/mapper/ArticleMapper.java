@@ -2,6 +2,7 @@ package com.cmsteamwork.cms.article.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.cmsteamwork.cms.article.entity.ArticleEntity;
+import com.cmsteamwork.cms.article.query.ArticleRow;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -55,4 +56,18 @@ public interface ArticleMapper extends BaseMapper<ArticleEntity> {
                    @Param("scheduledPublishTime") LocalDateTime scheduledPublishTime,
                    @Param("clearScheduled") boolean clearScheduled,
                    @Param("publishedAt") LocalDateTime publishedAt);
+
+    /**
+     * 行锁读取（{@code SELECT ... FOR UPDATE}），供审核流使用：<b>必须在事务内调用</b>。
+     *
+     * <p>审核的硬要求是「轮次匹配、状态判定、审核结果与留痕写入共同成功」（SRS §5.6）。
+     * 只靠 {@link #transition} 的 {@code WHERE status = from} 无法防住「两名管理员同时审核、
+     * 轮次检查都在锁外通过」——这里先把 article 行锁住，拿到锁内快照再判定，
+     * 并发的审核 / 提交 / 编辑会被阻塞到本事务结束。
+     *
+     * <p>只锁 article 行；audit_log 的轮次查询由 H 在同一事务内完成。
+     *
+     * @return 未删除的文章行；{@code null} 表示 id 不存在或已逻辑删除
+     */
+    ArticleRow selectForUpdate(@Param("id") long id);
 }

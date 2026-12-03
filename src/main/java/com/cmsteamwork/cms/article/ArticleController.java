@@ -5,9 +5,11 @@ import com.cmsteamwork.cms.article.dto.ArticleListItemView;
 import com.cmsteamwork.cms.article.dto.ArticleUpdateRequest;
 import com.cmsteamwork.cms.article.dto.ArticleView;
 import com.cmsteamwork.cms.article.dto.BatchDeleteRequest;
-import com.cmsteamwork.cms.article.dto.BatchResultView;
-import com.cmsteamwork.cms.article.dto.PageView;
+import com.cmsteamwork.cms.common.ApiException;
 import com.cmsteamwork.cms.common.ApiResponse;
+import com.cmsteamwork.cms.common.ErrorCode;
+import com.cmsteamwork.cms.common.dto.BatchResult;
+import com.cmsteamwork.cms.common.dto.PageResult;
 import com.cmsteamwork.cms.security.RequiresPermission;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -57,7 +59,7 @@ public class ArticleController {
      */
     @GetMapping
     @RequiresPermission("article:read")
-    public ApiResponse<PageView<ArticleListItemView>> list(
+    public ApiResponse<PageResult<ArticleListItemView>> list(
             @RequestParam(name = "status", required = false) List<String> status,
             @RequestParam(name = "category_id", required = false) Long categoryId,
             @RequestParam(name = "tag_ids", required = false) List<Long> tagIds,
@@ -99,28 +101,42 @@ public class ArticleController {
      *
      * <p>成功返回 201，{@code data} 为完整 Article（含 {@code version=0}，
      * 前端编辑页保存时必须带它回来）。
+     *
+     * <p><b>TODO(H)</b>：写操作按 architecture §5.7 / api-spec §17 应加 {@code @OperationLog}
+     * （操作人取当前用户）。该注解由 H 定义，待 H 的 PR 合并后在此补上。
      */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @RequiresPermission("article:create")
-    public ApiResponse<ArticleView> create(@RequestBody ArticleCreateRequest request) {
+    public ApiResponse<ArticleView> create(@RequestBody(required = false) ArticleCreateRequest request) {
+        if (request == null) {
+            // 请求体是字面量 null 时 Jackson 给 null，不判空会 NPE → 500
+            throw new ApiException(ErrorCode.PARAM_INVALID);
+        }
         return ApiResponse.ok(articleService.create(request));
     }
 
     /**
      * #9 编辑（全量替换）。{@code expected_version} 是编辑页加载时拿到的版本号：
      * 两个标签页同时编辑，后保存的一方得到 40907，不会被静默覆盖。
+     *
+     * <p><b>TODO(H)</b>：同上，待 H 的 {@code @OperationLog} 合入后补。
      */
     @PutMapping("/{id}")
     @RequiresPermission("article:update")
     public ApiResponse<ArticleView> update(@PathVariable("id") long id,
-                                           @RequestBody ArticleUpdateRequest request) {
+                                           @RequestBody(required = false) ArticleUpdateRequest request) {
+        if (request == null) {
+            throw new ApiException(ErrorCode.PARAM_INVALID);
+        }
         return ApiResponse.ok(articleService.update(id, request));
     }
 
     /**
      * #10 删除草稿（逻辑删除，不可恢复）。{@code confirm=true} 是二次确认标记，
      * 缺失返回 40013；只有「从未提交过」的草稿可删（40903）。
+     *
+     * <p><b>TODO(H)</b>：同上，待 H 的 {@code @OperationLog} 合入后补。
      */
     @DeleteMapping("/{id}")
     @RequiresPermission("article:delete")
@@ -131,14 +147,19 @@ public class ArticleController {
     }
 
     /**
-     * #42 批量删除草稿：逐条独立事务，整体恒为 200，失败条目在 {@code data.results} 里逐条给码。
+     * #42 批量删除草稿：逐条独立事务，失败条目在 {@code data.results} 里逐条给码。
      *
      * <p>放在 {@code /batch-delete} 而不是复用 #10：批量语义（部分成功、逐条结果）
      * 与单条完全不同，合成一个接口会让「失败时到底删了几条」变得不可解释。
+     *
+     * <p><b>TODO(H)</b>：同上，待 H 的 {@code @OperationLog} 合入后补。
      */
     @PostMapping("/batch-delete")
     @RequiresPermission("article:delete")
-    public ApiResponse<BatchResultView> batchDelete(@RequestBody BatchDeleteRequest request) {
+    public ApiResponse<BatchResult> batchDelete(@RequestBody(required = false) BatchDeleteRequest request) {
+        if (request == null) {
+            throw new ApiException(ErrorCode.PARAM_INVALID);
+        }
         return ApiResponse.ok(articleService.batchDelete(request));
     }
 }

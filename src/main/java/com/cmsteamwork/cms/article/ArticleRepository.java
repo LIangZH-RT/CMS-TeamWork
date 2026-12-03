@@ -2,6 +2,7 @@ package com.cmsteamwork.cms.article;
 
 import com.cmsteamwork.cms.article.entity.ArticleEntity;
 import com.cmsteamwork.cms.article.mapper.ArticleMapper;
+import com.cmsteamwork.cms.article.query.ArticleRow;
 import com.cmsteamwork.cms.common.enums.ArticleStatus;
 import org.springframework.stereotype.Component;
 
@@ -44,6 +45,19 @@ public class ArticleRepository {
      */
     public int updateContent(ArticleEntity article, int expectedVersion) {
         return articleMapper.updateContent(article, expectedVersion);
+    }
+
+    /**
+     * 审核流用的行锁读取（{@code SELECT ... FOR UPDATE}），<b>必须在事务内调用</b>。
+     *
+     * <p>给 #21 的审核流拿「锁内快照」：锁住 article 行之后再判定提交轮次与状态，
+     * 最后迁移并写留痕。没有这一步，「轮次判定」与「状态迁移」之间会有竞态窗口，
+     * 两名管理员可能各自通过轮次检查（SRS §5.6）。
+     *
+     * @return 未删除的文章行；{@code null} 表示不存在或已逻辑删除
+     */
+    public ArticleRow selectForUpdate(long articleId) {
+        return articleMapper.selectForUpdate(articleId);
     }
 
     /**

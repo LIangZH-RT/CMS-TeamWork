@@ -140,7 +140,7 @@
     <select id="selectMedia" resultType="com.cmsteamwork.cms.article.query.ArticleMediaRow">
         SELECT m.id AS media_id,
                m.article_id,
-               m.media_usage AS usage,
+               m.media_usage AS `usage`,
                f.mime_type,
                m.size_bytes
         FROM media_file m
