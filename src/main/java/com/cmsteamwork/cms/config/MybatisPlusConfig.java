@@ -8,6 +8,7 @@ import com.baomidou.mybatisplus.extension.plugins.inner.BlockAttackInnerIntercep
 import com.baomidou.mybatisplus.extension.plugins.inner.OptimisticLockerInnerInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
+import com.cmsteamwork.cms.security.ArticleOwnershipInterceptor;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.mybatis.spring.annotation.MapperScan;
@@ -54,16 +55,18 @@ public class MybatisPlusConfig {
     }
 
     /**
-     * 插件链。顺序有意义：分页在最前，乐观锁与防全表更新在其后。
+     * 插件链。顺序有意义。
      *
-     * <p><b>TODO(F，归属 scope 负责人)</b>：{@code ArticleOwnershipInterceptor}
-     * （MP {@code InnerInterceptor}，给所有针对 {@code article} 的 SELECT 追加归属或
-     * {@code status = 'PUBLISHED'} 条件，arch §5.3 第二层）由 F 实现后<b>在本方法里挂到分页插件之后</b>。
-     * B 只负责提供这个挂载点，不实现归属条件。
+     * <p><b>归属拦截器必须排在分页插件之前</b>：分页插件在 {@code beforeQuery} 里根据当前 SQL
+     * 生成并执行 count 语句，只有先追加归属条件，`total` 才是「过滤后的结果集」
+     * （X-ISO-03、BR-SEARCH-003）。这与 MyBatis-Plus 官方对多租户插件的顺序建议一致
+     * （多租户 → 分页 → 乐观锁 → 防全表更新）。
      */
     @Bean
     public MybatisPlusInterceptor mybatisPlusInterceptor() {
         MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor();
+        // 归属隔离：给所有针对 article 的 SELECT 追加 author_id / status 条件（INV-02，arch §5.3）
+        interceptor.addInnerInterceptor(new ArticleOwnershipInterceptor());
         // 分页：列表、筛选、计数的 total 必须基于过滤后的结果集（X-ISO-03、BR-SEARCH-003）
         interceptor.addInnerInterceptor(new PaginationInnerInterceptor(DbType.MYSQL));
         // 乐观锁：article.version + 请求带 expected_version，不一致返回 409 40907
