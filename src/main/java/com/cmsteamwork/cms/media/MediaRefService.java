@@ -26,8 +26,9 @@ import java.util.stream.Collectors;
 /**
  * 媒体引用关系维护（E 对外提供给 C 调用）。
  *
- * <p>归属与表的边界见 {@code architecture.md} §5.3（归属隔离的落地）与 {@code AGENTS.md} §4
- * （表所有权：{@code media_file} / {@code media_purge_job} 由 E 写，{@code article} 由 C 写）。
+ * <p>归属与表的边界见 {@code architecture.md} §5.3（归属隔离的落地）与
+ * {@code team-division.md} §1.3「表所有权规则」
+ * （{@code media_file} / {@code media_purge_job} 由 E 写，{@code article} 由 C 写）。
  * C 写文章时，媒体行的引用变更必须走本服务，不能直写 media_file。
  *
  * <p>职责：
