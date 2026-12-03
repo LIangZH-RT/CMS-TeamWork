@@ -3,7 +3,6 @@ package com.cmsteamwork.cms.media;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.cmsteamwork.cms.common.ApiException;
 import com.cmsteamwork.cms.common.ErrorCode;
-import com.cmsteamwork.cms.common.enums.MediaUsage;
 import com.cmsteamwork.cms.media.entity.MediaFile;
 import com.cmsteamwork.cms.media.entity.MediaFormat;
 import com.cmsteamwork.cms.media.mapper.MediaFileMapper;

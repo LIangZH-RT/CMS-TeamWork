@@ -3,6 +3,7 @@ package com.cmsteamwork.cms.task;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.cmsteamwork.cms.media.MediaFileCleaner;
 import com.cmsteamwork.cms.media.MediaPaths;
+import com.cmsteamwork.cms.media.MediaUsage;
 import com.cmsteamwork.cms.media.entity.MediaFile;
 import com.cmsteamwork.cms.media.entity.MediaFormat;
 import com.cmsteamwork.cms.media.mapper.MediaFileMapper;

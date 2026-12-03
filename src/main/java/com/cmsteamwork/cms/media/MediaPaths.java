@@ -1,7 +1,5 @@
 package com.cmsteamwork.cms.media;
 
-import com.cmsteamwork.cms.common.enums.MediaUsage;
-
 import java.nio.file.Path;
 
 /**

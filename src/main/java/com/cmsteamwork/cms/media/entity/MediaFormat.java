@@ -1,9 +1,10 @@
 package com.cmsteamwork.cms.media.entity;
 
+import com.cmsteamwork.cms.media.MediaKind;
+
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
-import com.cmsteamwork.cms.common.enums.MediaKind;
 
 /**
  * 媒体格式字典（<b>表所有者 E</b>，迁移 V7）。

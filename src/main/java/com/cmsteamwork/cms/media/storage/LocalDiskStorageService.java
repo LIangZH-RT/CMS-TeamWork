@@ -1,7 +1,8 @@
 package com.cmsteamwork.cms.media.storage;
 
 import com.cmsteamwork.cms.media.MediaPaths;
-import com.cmsteamwork.cms.common.enums.MediaUsage;
+import com.cmsteamwork.cms.media.MediaUsage;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;

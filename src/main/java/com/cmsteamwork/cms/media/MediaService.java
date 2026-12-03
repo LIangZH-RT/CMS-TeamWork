@@ -4,8 +4,6 @@ import com.cmsteamwork.cms.auth.CurrentUser;
 import com.cmsteamwork.cms.auth.CurrentUserHolder;
 import com.cmsteamwork.cms.common.ApiException;
 import com.cmsteamwork.cms.common.ErrorCode;
-import com.cmsteamwork.cms.common.enums.MediaKind;
-import com.cmsteamwork.cms.common.enums.MediaUsage;
 import com.cmsteamwork.cms.media.dto.ArticleBasics;
 import com.cmsteamwork.cms.media.dto.MediaView;
 import com.cmsteamwork.cms.media.entity.MediaFile;

@@ -14,7 +14,6 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
-import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -103,21 +102,6 @@ public class GlobalExceptionHandler {
     /** 缺少必填查询参数、参数类型不匹配。 */
     @ExceptionHandler({MissingServletRequestParameterException.class, MethodArgumentTypeMismatchException.class})
     public ResponseEntity<ApiResponse<Object>> handleBadRequest(Exception ex) {
-        return ResponseEntity.status(400).body(ApiResponse.error(ErrorCode.PARAM_INVALID));
-    }
-
-    /**
-     * 缺少 multipart 请求部分（{@code @RequestPart} 声明的字段或文件）→ 400。
-     *
-     * <p>该异常继承 {@link jakarta.servlet.ServletException}（实现 {@code ErrorResponse}），
-     * 并非 {@link MissingServletRequestParameterException} 的子类，因此上一条 handler 接不住；
-     * 不单独处理会落到兜底 handler 变成 500。
-     *
-     * <p>#28 的两个参数已改为 {@code required = false}（判序需要），其缺参由 Service 的参数闸处理；
-     * 本 handler 覆盖将来用 {@code @RequestPart} 的接口。
-     */
-    @ExceptionHandler(MissingServletRequestPartException.class)
-    public ResponseEntity<ApiResponse<Object>> handleMissingPart(MissingServletRequestPartException ex) {
         return ResponseEntity.status(400).body(ApiResponse.error(ErrorCode.PARAM_INVALID));
     }
 
