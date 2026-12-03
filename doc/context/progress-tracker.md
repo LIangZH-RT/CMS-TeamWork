@@ -8,9 +8,9 @@
 
 ## Current Phase
 
-**实现准备 —— 需求基线 v2.6（补齐课程评分项）、架构基线、接口草案 v0.2 与 16 张表的表结构已产出，即将进入后端 M0。**
+**后端主干已成型（2026-12-04）：#25 / #20 / #24 / #21 / #26 合入 `main`。** 文章 CRUD、审核流、媒体、分类标签与归属 scope、认证与权限切面都在主干上，`mvn -o test` 5 条通过（2 条契约检查 + 3 条归属拦截器）。尚未合入的两块：H 的 `@OperationLog` 与 `common/` 正式版、G 的完整状态机。
 
-`src/` 仍为空：无后端代码。表结构为 16 张表（`doc/db/schema.md` v2，2026-11-23，PR #8 审核中），Flyway 迁移尚未写。`web/` 已有博客前台公开页（首页、分类页、搜索页、文章详情、统一 404）和管理员后台（PR #6、#7），开发期由契约 mock 供数，尚未对接真实后端。分工见 `doc/context/team-division.md`。
+`src/` 不再是空骨架；`web/` 仍跑在契约 mock 上，尚未对接真实后端。分工见 `doc/context/team-division.md`。
 
 **2026-09-29 方向调整：`CMS-SRS.md` 转为主文档。** 此前的方向是绕的——SRS 抬头写"导出版本、请勿直接修改，内容的唯一事实来源为 `doc/context/project-overview.md`"，而 project-overview 又反过来写"发生表述冲突时以 SRS 为准"。两头互相指认，谁也定不了谁是源。
 
@@ -22,14 +22,22 @@
 
 ## Completed
 
+**2026-12-04 四个评审 PR 合并（#25 / #20 / #24 / #21 + 收尾 #26）** —— 合并顺序由依赖决定：#25 最先（`common/dto` 与 `ArticleRepository` 是 #21 适配层的前提），#20 / #24 与之无文件级冲突，#21 最后。
+- **#25 文章模块**（原 #22 的评审项）：`@Version` 落地（XML 里的 `version = version + 1` 保留，两条路径各自只加一次）；`ArticleMapper#selectForUpdate` 行锁；PUT 改为 api-spec §2.3 的顺序（404 → 400 格式 → 409 状态 → 400 内容 → 409 版本）；`@RequestBody(required = false)` + 判空；批量删除的 `null` 条目改为整体 400；`common/dto` 三件套归位。合并前追加修复：`ArticleQueryMapper.xml` 的 `media_usage AS usage` 加反引号（`usage` 是 MySQL 8 保留字，选媒体一步会 500）。
+- **#20 媒体**：ISO-BMFF 只认 `M4A/M4B/M4P` brand（去 `mp42`，防 mp4 改名 .m4a）；上传闸门顺序 归属 404 → 参数 400 → 状态 409 → 格式 400；`MediaView` 用 `download_url` / `linked`；`syncReferences` 的 `inlineMediaIds` 必填；退避封顶 1 小时；专用 `mediaTaskScheduler` 按批 200 条扫描；JPEG 去 `jpe`、M4A 去 `audio/aac`；`multipartResolver` 落 `config/WebMvcConfig`。
+- **#24 分类标签 + 归属 scope**：两级分类树、标签 CRUD、`ArticleOwnershipInterceptor`（挂在分页插件**之前**，否则 count SQL 会跨归属泄露）。合并前修复：派生表形态不再静默放行（`FROM` / `JOIN` 右项含 `article` 时抛异常，并补 3 条单测）；同级排序的 `parent_id` 指向二级分类改抛 `PARAM_INVALID`；批量数量校验移到去重之后。
+- **#21 审核流**：队列 / 审核标准 / 通过 / 驳回 / 下架 / 批量；`port/` 下声明 `ReviewArticleGateway`（G + C）与 `AuditTrailGateway`（H）；AUD-06 改为校验「同一篇文章的本轮 SUBMIT」；`AuditLogEntity.action` 用 `AuditAction` 枚举；`JacksonConfig` 关闭 `ACCEPT_FLOAT_AS_INT`。
+- **端口适配（TEAM-ACK，待认领）**：`article/flow/ReviewArticleGatewayAdapter` + `ArticleLockMapper`（G + C）、`audit/AuditTrailAdapter`（H）。没有它们合并后 Spring 上下文装配失败；按 `module-boundaries.md` §4 的「书面 Approve」例外补上，各自独立成提交便于回滚。审核行锁只读 `id / status / scheduled_publish_time / published_at` 四列，不复用 `selectForUpdate`（它返回整行含正文，与 INV-03 / BR-007 冲突）。
+- **#26 收尾**：删除 `taxonomy/dto/PageResult` 第三份副本，统一用 `common/dto/PageResult`。
+
 **2026-12-02 代码评审修复（S4～S6）** —— 按评审逐项修复并各自独立提交：
 - **跨域协作边界文档**：新增 `doc/context/module-boundaries.md`，把 `AGENTS.md` §5 第 13 条展开为「包 / 文件 / 表」三类边界、跨域调用规则、依赖未就绪时的端口 + 适配与 PR 自查清单；`AGENTS.md` 文档地图与第 13 条已加引用。
 - **设计图 PNG 退出跟踪**：`ER图-流程图-架构图/` 下三张导出 PNG 不再被 git 跟踪并加入 `.gitignore`，本地文件保留；图源仍按 `doc/design/README.md` 用 mermaid 维护。
 - **S5 留痕异常**：新增 `common/AuditRuleViolationException(ruleCode, message)`（放 `common/` 以满足「common 不依赖业务包」），`AuditWriter` 的 AUD-01～08 校验改为抛它并携带规则编号；`GlobalExceptionHandler` 记录规则号后返回 `500 50000`。
 - **提交轮次解析错误**：`{"submission_id":"abc"}` 这类请求体解析失败现落到 `400 40010 SUBMISSION_ID_INVALID`，只认 `submission_id` / `submissionId` 字段，其余反序列化错误仍为 40000 / 40001。
 - **立即发布时间校验**：`AuditRecord` 用 `approvePublished` / `approveScheduled` 显式表达发布方式，`AuditWriter` 按 AUD-04 拒绝「立即发布却没有实际发布时间」与「待发布却带了发布时间」。
-- **S4 仍未完成**：`@OperationLog` 注解在全仓（含所有远端分支）都不存在，属 H 尚未合入；按 `AGENTS.md` §5 第 13 条不在 `common/` / `audit/` 自造替身，`ReviewController` 的 `TODO(H)` 保留，等 H 合入后再补 5 个写接口。
-- **S1～S3**：S2 的 `AuditWriter` / `AuditTrailQuery` / `AuditLogEntity` / `AuditLogMapper` 已在 `audit/`，S3 的 `ArticleStatus` / `AuditAction` 已在 `common/enums/`，均符合归属；S1 仍阻塞——`article/flow` 的状态机替身要改为经 C 的 `ArticleRepository.transition*`，但 C 的实现尚未提供，不自造。
+- **S4 仍未完成**：`@OperationLog` 注解在全仓（含所有远端分支）都不存在，属 H 尚未合入；按 `AGENTS.md` §5 第 13 条不在 `common/` / `audit/` 自造替身，7 处 `TODO(H)` 保留（`ReviewController` 5 个写接口、`ArticleController` 4 个、`AuthController` 登录登出、`MediaController` 上传）。
+- **S1～S3 的归属修正（2026-12-03 复核）**：上一轮把 `audit/*`、`common/enums/*` 写成「均符合归属」与事实不符——那些类都在 H 的包里，`article/flow` 的状态机替身也正是 `team-division.md` §3.5 第 11 条点名禁止的形态。现已按「端口 + 适配」落地：审核流在 `article/review/port/` 声明 `ReviewArticleGateway`（G + C 实现）、`AuditTrailGateway`（H 实现），并删除 `article/flow/**`、`audit/**`、`common/enums/{ArticleStatus,AuditAction}.java`、`common/AuditRuleViolationException.java`；`GlobalExceptionHandler` 的 `AuditRuleViolationException` 分支一并撤回。原作者各自的实现转成补丁移交 G、H，由他们作为自己的提交落回（补丁在 `.review-handoff/`，已 gitignore）。2026-12-04 合并时按 TEAM-ACK 恢复并补适配器，见上一条。
 
 **需求基线（历史：v2.5 冻结记录；当前基线为 v2.6，见上文）** —— `CMS-SRS.md` v2.5；`doc/context/project-overview.md` 为背景记录。v2.5 修正六项 P1 复审发现并冻结基线（审核-发布责任与原子性、列表最近驳回/下架展示、正文图片引用与危险协议、留痕字段条件必填、媒体真实格式校验、会话安全基线）。
 - 62 条业务规则（10 组）、6 个文章状态、11 条状态迁移路径、5 条禁止路径、1 条全流程不变量、7 类留痕、17 条必须失败的组合
@@ -138,12 +146,15 @@
 
 ## Next Up
 
-1. 后端 M0：工程骨架、`common/` 与两个注解、V1～V11、MP `delval = "id"` 验证（`team-division.md` §2.4、§4）
-2. §16 剩余暂定项（#5、#6、#8、#10、#13、#15、#16）按暂定处理实现，有异议再开 Issue
-3. 补 `doc/context/ui-context.md`、`code-standards.md`、`ai-workflow-rules.md`（CLAUDE.md 清单里仍指向它们，且路径过时）
-4. 测试补齐（M5，暂缓）：越权用例、Testcontainers、源码扫描
-5. 非功能需求（性能、并发、可用性、日志监控、定时扫描间隔与失败重试）—— 部分已在 SRS／architecture，仍可补独立小节
-6. 回补 `doc/reference/chatgpt-srs-conversation.md` —— **用户已表示暂不处理**
+1. **G 的完整状态机**：提交 / 撤回 / 改期 / 到期发布四条迁移尚未实现，`task/ScheduledPublishGateway` 仍是空壳；合入后把 `article/flow/ReviewArticleGatewayAdapter` 并入 `ArticleStateMachine`（`article/flow/` 归 G）
+2. **H 的 `@OperationLog` 与 `common/` 正式版**：7 处 `TODO(H)` 待补；另需 H 书面 ack `audit/` 的恢复实现与 `AuditTrailAdapter`
+3. **C 接入 TAX-03**：`TaxonomyService#lockAndValidateForArticleSave`（`FOR SHARE`）目前无调用方，保存路径仍走无锁的 `ArticleTaxonomyGateway`
+4. **B 的两处口径**：`config/WebMvcConfig#multipartResolver`（#20 带入，`config/` 归 B）、`ArticleScopeBinder` 调 `PermissionService` 是否算 AGENTS §5 第 11 条的例外（#24 评审 S3）
+5. **公开接口 #30 / #31 / #32 与前端联调**：`publicapi/` 仍是空包，前台目前只跑契约 mock
+6. 补 `doc/context/ui-context.md`、`code-standards.md`、`ai-workflow-rules.md`（CLAUDE.md 清单里仍指向它们，且路径过时）—— 这 3 个文件在 `doc/context/` 下确实不存在
+7. 测试补齐（M5，暂缓）：越权用例、Testcontainers、源码扫描；契约检查目前只覆盖「路由存在性与方法」，字段级对账仍靠人工
+8. 非功能需求（性能、并发、可用性、日志监控、定时扫描间隔与失败重试）—— 部分已在 SRS／architecture，仍可补独立小节
+9. 回补 `doc/reference/chatgpt-srs-conversation.md` —— **用户已表示暂不处理**
 
 ## Open Questions
 
@@ -160,7 +171,10 @@
 | 9 | AOP 权限闸后，请求体格式 400 先于权限 / 归属 404（api-spec §16-#17） | 暂定接受，A、B 在 M1 前确认 |
 | 10 | `@TableLogic(delval = "id")` 在所用 MP 版本是否生效 | B 在 M0 验证；不行用 `setSql("deleted = id")` |
 | 11 | JDK 版本：architecture 写 Java 21，v2.6 方案的部署说明写 JDK 17 | **已决（2026-11-23，T6）**：JDK 21 + Spring Framework 6.2 + Tomcat 10.1 |
-| 12 | S1：`article/flow` 的 `ArticleStateMachine` 替身仍直接写 `article.status` | **阻塞**：C 的 `ArticleRepository.transition*` 尚未提供；按 `AGENTS.md` §5 第 13 条不自造，等 C 合入后删除替身并改调用 |
+| 12 | S1：`article/flow` 的状态机替身仍直接写 `article.status` | **已解决（2026-12-04）**：替身已删除；审核流经 `ReviewArticleGateway`，实现是 `ReviewArticleGatewayAdapter`，落到 C 的 `ArticleRepository.transitionStatus`。G 的完整状态机合入后把适配器并入 `ArticleStateMachine` |
+| 13 | TEAM-ACK：`audit/` 的 `AuditRecord` / `AuditWriter` / `AuditLogMapper` / `AuditLogEntity` / `AuditTrailQuery` / `AuditTrailAdapter`（H）与 `article/flow/ReviewArticleGatewayAdapter` / `ArticleLockMapper`（G + C）由 D 在 #21 补上 | **待所有者书面 ack**。按 `module-boundaries.md` §4 的例外条款合入；未 ack 前归属不变，改动走所有者评审 |
+| 14 | `ArticleEntity.targetStatus` 式的「审核通过后预定时间仍留在文章上」是否要清空 | **未决**：SRS §5.5 / schema 未明确。现状是立即发布后 `scheduled_publish_time` 保留原值，不影响可见性；若要让 `SCHEDULED` 的语义更干净，应在 G 的状态机里定义 |
+| 15 | `PUT /api/categories/sort` 的 `parent_id` 指向二级分类：评审建议改抛 40000，本批已按评审实现 | **已按评审落地**；api-spec §9.4.2 未列 40016，团队若想保留 40016 需改 api-spec |
 
 ## Architecture Decisions
 
