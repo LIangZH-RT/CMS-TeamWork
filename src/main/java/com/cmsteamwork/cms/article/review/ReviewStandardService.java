@@ -1,11 +1,16 @@
 package com.cmsteamwork.cms.article.review;
 
+import com.cmsteamwork.cms.article.review.dto.RejectCategoryItem;
+import com.cmsteamwork.cms.article.review.dto.ReviewStandardView;
+import com.cmsteamwork.cms.article.review.entity.RejectCategoryEntity;
 import com.cmsteamwork.cms.article.review.entity.ReviewStandardEntity;
 import com.cmsteamwork.cms.article.review.mapper.ReviewStandardMapper;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 审核标准版本的读服务（<b>归属 D</b>，表 {@code review_standard}，SRS §6.1.1、决策 Q10）。
@@ -20,10 +25,14 @@ import java.time.LocalDateTime;
 public class ReviewStandardService {
 
     private final ReviewStandardMapper reviewStandardMapper;
+    private final RejectCategoryService rejectCategoryService;
     private final Clock clock;
 
-    public ReviewStandardService(ReviewStandardMapper reviewStandardMapper, Clock clock) {
+    public ReviewStandardService(ReviewStandardMapper reviewStandardMapper,
+                                 RejectCategoryService rejectCategoryService,
+                                 Clock clock) {
         this.reviewStandardMapper = reviewStandardMapper;
+        this.rejectCategoryService = rejectCategoryService;
         this.clock = clock;
     }
 
@@ -44,5 +53,20 @@ public class ReviewStandardService {
     /** 当前审核标准的主键，直接写入 {@code audit_log.review_standard_id}。 */
     public int currentId() {
         return current().getId();
+    }
+
+    /**
+     * #15 的响应体（api-spec §7.2）：当前版本 + 8 个驳回类别，供审核页展示。
+     *
+     * <p>Entity → DTO 的映射放在这里而不是 Controller：类别字典归 D，
+     * Controller 只做路由与权限声明。
+     */
+    public ReviewStandardView standardView() {
+        ReviewStandardEntity standard = current();
+        List<RejectCategoryItem> categories = new ArrayList<>();
+        for (RejectCategoryEntity entity : rejectCategoryService.listAll()) {
+            categories.add(new RejectCategoryItem(entity.getCode(), entity.getLabel()));
+        }
+        return new ReviewStandardView(standard.getVersionCode(), categories);
     }
 }

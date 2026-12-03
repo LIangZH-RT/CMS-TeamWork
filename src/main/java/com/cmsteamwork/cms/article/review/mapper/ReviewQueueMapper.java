@@ -27,15 +27,19 @@ public interface ReviewQueueMapper {
      * <p>分页由 MyBatis-Plus 的 {@code PaginationInnerInterceptor} 处理，
      * {@code total} 基于同一套筛选条件计算（api-spec §1.5）。
      *
-     * @param tagIds   多标签取交集；为空表示不筛选
-     * @param tagCount 交集标签个数，与 {@code tagIds} 一起使用
+     * @param pendingReviewStatus 待审核状态代码，由 Service 从枚举取（XML 不硬编码）
+     * @param submitAction        提交审核留痕的动作代码，由 Service 从枚举取
+     * @param tagIds              多标签取交集；为空表示不筛选
+     * @param tagCount            交集标签个数，与 {@code tagIds} 一起使用
      */
     IPage<ReviewQueueRow> selectQueue(IPage<ReviewQueueRow> page,
+                                      @Param("pendingReviewStatus") String pendingReviewStatus,
+                                      @Param("submitAction") String submitAction,
                                       @Param("categoryId") Long categoryId,
                                       @Param("tagIds") List<Long> tagIds,
                                       @Param("tagCount") int tagCount,
                                       @Param("authorId") Long authorId,
-                                      @Param("titleLike") String titleLike);
+                                      @Param("keywordLike") String keywordLike);
 
     /** 本页文章引用的标签；一次查完，不逐条文章查（N+1 落点）。 */
     List<ReviewTagRow> selectTagsByArticleIds(@Param("articleIds") List<Long> articleIds);

@@ -1,7 +1,7 @@
-package com.cmsteamwork.cms.article.review.dto;
+package com.cmsteamwork.cms.common.dto;
 
 /**
- * 批量结果的单条（api-spec §4.18）。
+ * 批量结果的单条（api-spec §4.18；#40～#42 共用，归属 H 的公共模型）。
  *
  * <p>{@code code} 与对应单条接口的错误码一致：不存在与无权都是 {@code 40400}，
  * {@code message} 也相同，逐条结果不泄露存在性（BR-BATCH-004、INV-09）。

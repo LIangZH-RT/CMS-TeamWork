@@ -2,7 +2,7 @@ package com.cmsteamwork.cms.article.review;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.cmsteamwork.cms.article.review.dto.PageResult;
+import com.cmsteamwork.cms.common.dto.PageResult;
 import com.cmsteamwork.cms.article.review.dto.ReviewAuthor;
 import com.cmsteamwork.cms.article.review.dto.ReviewCategory;
 import com.cmsteamwork.cms.article.review.dto.ReviewQueueItem;
@@ -42,6 +42,10 @@ public class ReviewQueueService {
     /** api-spec §1.5：{@code page_size} 1～100。 */
     private static final int MAX_PAGE_SIZE = 100;
 
+    /** 状态与动作代码（api-spec §4.1）；共享枚举归 H 的 {@code common/enums}，尚未合入。 */
+    private static final String STATUS_PENDING_REVIEW = "PENDING_REVIEW";
+    private static final String ACTION_SUBMIT = "SUBMIT";
+
     private final ReviewQueueMapper reviewQueueMapper;
 
     public ReviewQueueService(ReviewQueueMapper reviewQueueMapper) {
@@ -53,25 +57,27 @@ public class ReviewQueueService {
      *
      * @param page      页码，从 1 开始
      * @param pageSize  每页条数 1～100
-     * @param categoryId 可选分类筛选
+     * @param categoryId 可选分类筛选；一级分类包含其子分类（BR-SEARCH-008）
      * @param tagIds    可选标签筛选，多标签取交集（BR-SEARCH-005）
      * @param authorId  可选归属编辑筛选
-     * @param title     可选标题模糊匹配（只匹配标题，不做正文检索，BR-SEARCH-001）
+     * @param keyword   可选关键字，匹配标题或摘要（BR-SEARCH-001）；不做正文检索
      */
     public PageResult<ReviewQueueItem> queue(int page, int pageSize, Long categoryId,
-                                             List<Long> tagIds, Long authorId, String title) {
+                                             List<Long> tagIds, Long authorId, String keyword) {
         validatePaging(page, pageSize);
 
         List<Long> distinctTagIds = distinctTagIds(tagIds);
-        String titleLike = escapeLike(title);
+        String keywordLike = escapeLike(keyword);
 
         IPage<ReviewQueueRow> result = reviewQueueMapper.selectQueue(
                 new Page<>(page, pageSize),
+                STATUS_PENDING_REVIEW,
+                ACTION_SUBMIT,
                 categoryId,
                 distinctTagIds.isEmpty() ? null : distinctTagIds,
                 distinctTagIds.size(),
                 authorId,
-                titleLike);
+                keywordLike);
 
         return new PageResult<>(toItems(result.getRecords()), page, pageSize, result.getTotal());
     }
@@ -102,12 +108,12 @@ public class ReviewQueueService {
         return new ArrayList<>(distinct);
     }
 
-    /** 标题关键字去空白；空白视为不筛选。LIKE 通配符按 {@code ESCAPE '!'} 转义。 */
-    private String escapeLike(String title) {
-        if (title == null || title.isBlank()) {
+    /** 关键字去空白；空白视为不筛选。LIKE 通配符按 {@code ESCAPE '!'} 转义。 */
+    private String escapeLike(String keyword) {
+        if (keyword == null || keyword.isBlank()) {
             return null;
         }
-        return title.trim()
+        return keyword.trim()
                 .replace("!", "!!")
                 .replace("%", "!%")
                 .replace("_", "!_");

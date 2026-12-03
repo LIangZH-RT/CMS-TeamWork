@@ -2,8 +2,8 @@ package com.cmsteamwork.cms.article.review;
 
 import com.cmsteamwork.cms.article.review.dto.BatchApproveItem;
 import com.cmsteamwork.cms.article.review.dto.BatchApproveRequest;
-import com.cmsteamwork.cms.article.review.dto.BatchItemResult;
-import com.cmsteamwork.cms.article.review.dto.BatchResult;
+import com.cmsteamwork.cms.common.dto.BatchItemResult;
+import com.cmsteamwork.cms.common.dto.BatchResult;
 import com.cmsteamwork.cms.article.review.dto.BatchUnpublishRequest;
 import com.cmsteamwork.cms.common.ApiException;
 import com.cmsteamwork.cms.common.ErrorCode;
@@ -16,10 +16,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.function.Function;
 
 /**
  * 批量审核（<b>归属 D</b>：#40 批量审核通过、#41 批量下架；architecture.md §6.5、BR-BATCH-001～005）。
@@ -117,19 +116,15 @@ public class BatchReviewService {
         if (request == null || request.items() == null || request.items().isEmpty()) {
             throw new ApiException(ErrorCode.BATCH_SIZE_INVALID);
         }
-        Map<Long, BatchApproveItem> distinct = new LinkedHashMap<>();
+        List<BatchApproveItem> items = new ArrayList<>();
         for (BatchApproveItem item : request.items()) {
             if (item == null) {
                 throw new ApiException(ErrorCode.PARAM_INVALID);
             }
-            long articleId = ReviewInput.requireArticleId(item.articleId());
             ReviewInput.requireSubmissionId(item.submissionId());
-            distinct.putIfAbsent(articleId, item);
+            items.add(item);
         }
-        if (distinct.size() > MAX_BATCH_SIZE) {
-            throw new ApiException(ErrorCode.BATCH_SIZE_INVALID);
-        }
-        return new ArrayList<>(distinct.values());
+        return dedupeAndLimit(items, BatchApproveItem::articleId);
     }
 
     /** 去重并校验条目数；空 / 超过 50 条整批拒绝，不执行任何一条（BR-BATCH-002）。 */
@@ -137,13 +132,23 @@ public class BatchReviewService {
         if (rawIds == null || rawIds.isEmpty()) {
             throw new ApiException(ErrorCode.BATCH_SIZE_INVALID);
         }
-        Set<Long> distinct = new LinkedHashSet<>();
-        for (Long rawId : rawIds) {
-            distinct.add(ReviewInput.requireArticleId(rawId));
+        return dedupeAndLimit(rawIds, Function.identity());
+    }
+
+    /**
+     * 批量条目的公共骨架：逐条校验 ID 为长整数、按 ID 去重（保留首次出现）、去重后 1～50 条。
+     *
+     * <p>{@code 40017} 只在这里抛，单条接口与批量的数量口径因此始终一致（BR-BATCH-002）。
+     */
+    private static <T> List<T> dedupeAndLimit(List<T> items, Function<T, Long> idOf) {
+        Map<Long, T> distinct = new LinkedHashMap<>();
+        for (T item : items) {
+            long articleId = ReviewInput.requireArticleId(idOf.apply(item));
+            distinct.putIfAbsent(articleId, item);
         }
-        if (distinct.size() > MAX_BATCH_SIZE) {
+        if (distinct.isEmpty() || distinct.size() > MAX_BATCH_SIZE) {
             throw new ApiException(ErrorCode.BATCH_SIZE_INVALID);
         }
-        return new ArrayList<>(distinct);
+        return new ArrayList<>(distinct.values());
     }
 }

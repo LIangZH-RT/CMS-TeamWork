@@ -1,16 +1,14 @@
 package com.cmsteamwork.cms.article.review;
 
-import com.cmsteamwork.cms.article.flow.ArticleReviewRow;
-import com.cmsteamwork.cms.article.flow.ArticleStateMachine;
 import com.cmsteamwork.cms.article.review.dto.ArticleStatusView;
 import com.cmsteamwork.cms.article.review.dto.ReviewDecisionView;
-import com.cmsteamwork.cms.audit.AuditRecord;
-import com.cmsteamwork.cms.audit.AuditTrailQuery;
-import com.cmsteamwork.cms.audit.AuditWriter;
+import com.cmsteamwork.cms.article.review.port.AuditTrailGateway;
+import com.cmsteamwork.cms.article.review.port.ReviewArticleGateway;
+import com.cmsteamwork.cms.article.review.port.ReviewArticleSnapshot;
+import com.cmsteamwork.cms.article.review.port.ReviewAuditEvent;
 import com.cmsteamwork.cms.auth.CurrentUserHolder;
 import com.cmsteamwork.cms.common.ApiException;
 import com.cmsteamwork.cms.common.ErrorCode;
-import com.cmsteamwork.cms.common.enums.ArticleStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,28 +36,36 @@ import java.time.LocalDateTime;
  * <p>本类<b>不判权限</b>（切面判，404），也<b>不解析「发布」参数</b>——立即发布还是进入待发布
  * 只由文章自己的预定发布时间决定（BR-PUB-001、BR-PUB-003～005）。
  *
+ * <p>状态迁移与留痕都经 {@code port/} 下的端口调用，实现归 G / C 与 H
+ * （team-division.md §3.5 第 11 条；module-boundaries.md §3 第 4、5 条）。
+ * 端口没有实现时本 Bean 无法装配——这是有意的阻塞，等所有者合入。
+ *
  * <p>批量接口不是本类的自调用：{@code BatchReviewService} 在独立事务里调用<b>本 Bean</b>，
  * 走代理，{@code @Transactional} 才不会失效（architecture.md §6.5）。
  */
 @Service
 public class ReviewActionService {
 
-    private final ArticleStateMachine articleStateMachine;
-    private final AuditTrailQuery auditTrailQuery;
-    private final AuditWriter auditWriter;
+    /** 状态代码（api-spec §4.1），与 {@code article.status} 库值逐字相同。 */
+    private static final String STATUS_PENDING_REVIEW = "PENDING_REVIEW";
+    private static final String STATUS_PUBLISHED = "PUBLISHED";
+    private static final String STATUS_SCHEDULED = "SCHEDULED";
+    private static final String STATUS_REJECTED = "REJECTED";
+    private static final String STATUS_UNPUBLISHED = "UNPUBLISHED";
+
+    private final ReviewArticleGateway articleGateway;
+    private final AuditTrailGateway auditTrailGateway;
     private final ReviewStandardService reviewStandardService;
     private final RejectCategoryService rejectCategoryService;
     private final Clock clock;
 
-    public ReviewActionService(ArticleStateMachine articleStateMachine,
-                               AuditTrailQuery auditTrailQuery,
-                               AuditWriter auditWriter,
+    public ReviewActionService(ReviewArticleGateway articleGateway,
+                               AuditTrailGateway auditTrailGateway,
                                ReviewStandardService reviewStandardService,
                                RejectCategoryService rejectCategoryService,
                                Clock clock) {
-        this.articleStateMachine = articleStateMachine;
-        this.auditTrailQuery = auditTrailQuery;
-        this.auditWriter = auditWriter;
+        this.articleGateway = articleGateway;
+        this.auditTrailGateway = auditTrailGateway;
         this.reviewStandardService = reviewStandardService;
         this.rejectCategoryService = rejectCategoryService;
         this.clock = clock;
@@ -73,28 +79,29 @@ public class ReviewActionService {
      */
     @Transactional
     public ReviewDecisionView approve(long articleId, Long submissionId) {
-        ArticleReviewRow article = lockArticle(articleId);
+        ReviewArticleSnapshot article = lockArticle(articleId);
         long submission = ReviewInput.requireSubmissionId(submissionId);
-        requireStatus(article, ArticleStatus.PENDING_REVIEW);
+        requireStatus(article, STATUS_PENDING_REVIEW);
         requireCurrentSubmission(articleId, submission);
 
         int standardId = reviewStandardService.currentId();
         long actorId = currentActorId();
         LocalDateTime now = LocalDateTime.now(clock);
-        LocalDateTime scheduled = article.getScheduledPublishTime();
+        LocalDateTime scheduled = article.scheduledPublishTime();
 
         if (scheduled == null || !scheduled.isAfter(now)) {
             // 未设预定时间，或预定时间已到达 / 已过：立即发布，不顺延发布时间（BR-PUB-003、BR-PUB-005）
-            articleStateMachine.approveToPublished(articleId, now);
-            auditWriter.append(AuditRecord.approvePublished(articleId, actorId, standardId, now, submission));
-            return new ReviewDecisionView(articleId, ArticleStatus.PUBLISHED, now, scheduled);
+            transition(articleGateway.transitionToPublished(articleId, now));
+            auditTrailGateway.append(ReviewAuditEvent.approvePublished(
+                    articleId, actorId, standardId, now, submission));
+            return new ReviewDecisionView(articleId, STATUS_PUBLISHED, now, scheduled);
         }
 
         // 预定时间在未来：进入待发布，实际发布时间不变（BR-PUB-004）
-        articleStateMachine.approveToScheduled(articleId);
-        auditWriter.append(AuditRecord.approveScheduled(articleId, actorId, standardId, submission));
-        return new ReviewDecisionView(articleId, ArticleStatus.SCHEDULED,
-                article.getPublishedAt(), scheduled);
+        transition(articleGateway.transitionToScheduled(articleId));
+        auditTrailGateway.append(ReviewAuditEvent.approveScheduled(
+                articleId, actorId, standardId, submission));
+        return new ReviewDecisionView(articleId, STATUS_SCHEDULED, article.publishedAt(), scheduled);
     }
 
     /**
@@ -105,18 +112,18 @@ public class ReviewActionService {
     @Transactional
     public ArticleStatusView reject(long articleId, Long submissionId,
                                     String rejectCategory, String comment) {
-        ArticleReviewRow article = lockArticle(articleId);
+        ReviewArticleSnapshot article = lockArticle(articleId);
         long submission = ReviewInput.requireSubmissionId(submissionId);
         String category = requireRejectCategory(rejectCategory);
         String reason = ReviewInput.requireReason(comment, "comment");
-        requireStatus(article, ArticleStatus.PENDING_REVIEW);
+        requireStatus(article, STATUS_PENDING_REVIEW);
         requireCurrentSubmission(articleId, submission);
 
         int standardId = reviewStandardService.currentId();
-        articleStateMachine.reject(articleId);
-        auditWriter.append(AuditRecord.reject(
+        transition(articleGateway.transitionToRejected(articleId));
+        auditTrailGateway.append(ReviewAuditEvent.reject(
                 articleId, currentActorId(), standardId, category, reason, submission));
-        return new ArticleStatusView(articleId, ArticleStatus.REJECTED);
+        return new ArticleStatusView(articleId, STATUS_REJECTED);
     }
 
     /**
@@ -127,29 +134,39 @@ public class ReviewActionService {
      */
     @Transactional
     public ArticleStatusView unpublish(long articleId, String reasonText) {
-        ArticleReviewRow article = lockArticle(articleId);
+        ReviewArticleSnapshot article = lockArticle(articleId);
         String reason = ReviewInput.requireReason(reasonText, "reason");
-        requireStatus(article, ArticleStatus.PUBLISHED);
+        requireStatus(article, STATUS_PUBLISHED);
 
         int standardId = reviewStandardService.currentId();
-        articleStateMachine.unpublish(articleId);
-        auditWriter.append(AuditRecord.unpublish(articleId, currentActorId(), standardId, reason));
-        return new ArticleStatusView(articleId, ArticleStatus.UNPUBLISHED);
+        transition(articleGateway.transitionToUnpublished(articleId));
+        auditTrailGateway.append(ReviewAuditEvent.unpublish(articleId, currentActorId(), standardId, reason));
+        return new ArticleStatusView(articleId, STATUS_UNPUBLISHED);
     }
 
     /**
      * 锁定文章；不存在或已逻辑删除 → 404（与「无权限 / 不是你的资源」同一响应体，INV-09）。
      */
-    private ArticleReviewRow lockArticle(long articleId) {
-        ArticleReviewRow article = articleStateMachine.lockForReview(articleId);
+    private ReviewArticleSnapshot lockArticle(long articleId) {
+        ReviewArticleSnapshot article = articleGateway.lock(articleId);
         if (article == null) {
             throw ApiException.notFound();
         }
         return article;
     }
 
-    private void requireStatus(ArticleReviewRow article, ArticleStatus expected) {
-        if (article.getStatus() != expected) {
+    private void requireStatus(ReviewArticleSnapshot article, String expected) {
+        if (!expected.equals(article.status())) {
+            throw new ApiException(ErrorCode.STATE_CONFLICT);
+        }
+    }
+
+    /**
+     * 迁移失败说明状态在锁外被并发改走：按 SRS §5.6 返回 409，
+     * 此时请求者本来就看得到这篇文章，409 不泄露新信息。
+     */
+    private void transition(boolean applied) {
+        if (!applied) {
             throw new ApiException(ErrorCode.STATE_CONFLICT);
         }
     }
@@ -160,7 +177,7 @@ public class ReviewActionService {
      * <p>不等于时返回 {@code 409 40901}，状态、审核结论与留痕都不变化——旧页面不能审核新一轮内容。
      */
     private void requireCurrentSubmission(long articleId, long requestedSubmissionId) {
-        Long currentSubmissionId = auditTrailQuery.currentSubmissionId(articleId);
+        Long currentSubmissionId = auditTrailGateway.currentSubmissionId(articleId);
         if (currentSubmissionId == null || currentSubmissionId != requestedSubmissionId) {
             throw new ApiException(ErrorCode.SUBMISSION_STALE);
         }

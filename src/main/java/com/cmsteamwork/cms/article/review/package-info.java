@@ -13,15 +13,16 @@
  * <p>边界（必须遵守）：
  * <ul>
  *   <li>审核接口的 DTO 里<b>没有任何内容字段</b>，管理员不能借审核改内容（INV-03、BR-007）；</li>
- *   <li>文章状态只能经 {@code article/flow} 的状态机写（INV-01），本包没有
- *       {@code UPDATE article SET status}；</li>
- *   <li>留痕只能经 {@code audit/AuditWriter} 写，且与业务同事务（FR-AUDIT-001、INV-04）；</li>
+ *   <li>文章状态与留痕都经 {@code port/} 下的端口调用，实现在所有者那边
+ *       （G + C 的 {@code ReviewArticleGateway}、H 的 {@code AuditTrailGateway}）；
+ *       本包没有 {@code UPDATE article SET status}，也没有写 {@code audit_log} 的 SQL（INV-01、INV-04）；</li>
  *   <li>权限只在 Controller 的 {@code @RequiresPermission} 判（404），本包不判角色；</li>
  *   <li>对他人的表只做只读联表（{@code ReviewQueueMapper} 的 XML 只有 SELECT），
  *       写操作一律走所有者提供的入口。</li>
  * </ul>
  *
- * <p>依赖说明：{@code article/flow} 的状态机与 {@code audit/AuditWriter} 的真正所有者分别是 G、H；
- * 本轮它们尚未合入，本包暂时依赖 D 落下的<b>最小实现</b>，合入后以所有者版本为准。
+ * <p>依赖说明：端口已按 team-division.md §3.5 第 11 条声明在本包，所有者尚未合入，
+ * 因此<b>暂时没有实现类</b>——审核写接口在 G / C / H 合入前无法装配，是有意的阻塞
+ * （module-boundaries.md §4）。查询类接口（#14、#15）只依赖本包自己的字典与只读联表，不受影响。
  */
 package com.cmsteamwork.cms.article.review;

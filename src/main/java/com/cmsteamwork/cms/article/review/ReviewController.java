@@ -3,17 +3,15 @@ package com.cmsteamwork.cms.article.review;
 import com.cmsteamwork.cms.article.review.dto.ApproveRequest;
 import com.cmsteamwork.cms.article.review.dto.ArticleStatusView;
 import com.cmsteamwork.cms.article.review.dto.BatchApproveRequest;
-import com.cmsteamwork.cms.article.review.dto.BatchResult;
+import com.cmsteamwork.cms.common.dto.BatchResult;
 import com.cmsteamwork.cms.article.review.dto.BatchUnpublishRequest;
-import com.cmsteamwork.cms.article.review.dto.PageResult;
+import com.cmsteamwork.cms.common.dto.PageResult;
 import com.cmsteamwork.cms.article.review.dto.RejectCategoryItem;
 import com.cmsteamwork.cms.article.review.dto.RejectRequest;
 import com.cmsteamwork.cms.article.review.dto.ReviewDecisionView;
 import com.cmsteamwork.cms.article.review.dto.ReviewQueueItem;
 import com.cmsteamwork.cms.article.review.dto.ReviewStandardView;
 import com.cmsteamwork.cms.article.review.dto.UnpublishRequest;
-import com.cmsteamwork.cms.article.review.entity.RejectCategoryEntity;
-import com.cmsteamwork.cms.article.review.entity.ReviewStandardEntity;
 import com.cmsteamwork.cms.common.ApiResponse;
 import com.cmsteamwork.cms.security.RequiresPermission;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,7 +21,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -53,25 +50,25 @@ public class ReviewController {
 
     private final ReviewQueueService reviewQueueService;
     private final ReviewStandardService reviewStandardService;
-    private final RejectCategoryService rejectCategoryService;
     private final ReviewActionService reviewActionService;
     private final BatchReviewService batchReviewService;
 
     public ReviewController(ReviewQueueService reviewQueueService,
                             ReviewStandardService reviewStandardService,
-                            RejectCategoryService rejectCategoryService,
                             ReviewActionService reviewActionService,
                             BatchReviewService batchReviewService) {
         this.reviewQueueService = reviewQueueService;
         this.reviewStandardService = reviewStandardService;
-        this.rejectCategoryService = rejectCategoryService;
         this.reviewActionService = reviewActionService;
         this.batchReviewService = batchReviewService;
     }
 
     /**
      * #14 审核队列（api-spec §7.1）。固定按提交时间升序，先提交先审；
-     * 支持分类、标签交集、归属编辑与标题关键字筛选。
+     * 支持分类（含子分类）、标签交集、归属编辑与关键字筛选。
+     *
+     * <p>{@code keyword} 是 v2.6 的主参数；{@code title} 是契约里保留的旧别名
+     * （openapi {@code TitleFilter}，语义同样是「匹配标题或摘要」）。两者同时出现时以 {@code keyword} 为准。
      */
     @GetMapping("/api/reviews/queue")
     @RequiresPermission("review:queue")
@@ -81,20 +78,17 @@ public class ReviewController {
             @RequestParam(value = "category_id", required = false) Long categoryId,
             @RequestParam(value = "tag_ids", required = false) List<Long> tagIds,
             @RequestParam(value = "author_id", required = false) Long authorId,
+            @RequestParam(value = "keyword", required = false) String keyword,
             @RequestParam(value = "title", required = false) String title) {
-        return ApiResponse.ok(reviewQueueService.queue(page, pageSize, categoryId, tagIds, authorId, title));
+        String searchKeyword = keyword != null ? keyword : title;
+        return ApiResponse.ok(reviewQueueService.queue(page, pageSize, categoryId, tagIds, authorId, searchKeyword));
     }
 
     /** #15 当前审核标准与 8 个驳回类别（api-spec §7.2），供审核页展示。 */
     @GetMapping("/api/reviews/standard")
     @RequiresPermission("review:queue")
     public ApiResponse<ReviewStandardView> standard() {
-        ReviewStandardEntity standard = reviewStandardService.current();
-        List<RejectCategoryItem> categories = new ArrayList<>();
-        for (RejectCategoryEntity entity : rejectCategoryService.listAll()) {
-            categories.add(new RejectCategoryItem(entity.getCode(), entity.getLabel()));
-        }
-        return ApiResponse.ok(new ReviewStandardView(standard.getVersionCode(), categories));
+        return ApiResponse.ok(reviewStandardService.standardView());
     }
 
     /**

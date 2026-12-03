@@ -1,4 +1,4 @@
-package com.cmsteamwork.cms.article.review.dto;
+package com.cmsteamwork.cms.common.dto;
 
 import java.util.List;
 
@@ -7,6 +7,9 @@ import java.util.List;
  *
  * <p>整体请求始终 {@code 200}：批内某条失败只体现在该条的 {@code success / code} 上，
  * 不改变外层状态码（BR-BATCH-004）。{@code results} 按请求中去重后的顺序返回。
+ *
+ * <p>放在 {@code common/} 是 team-division.md §3.5 第 4 条的要求：#40、#41、#42 三处共用，
+ * 留在某个业务包里必然出现第二份定义。
  */
 public record BatchResult(int total, int succeeded, int failed, List<BatchItemResult> results) {
 
