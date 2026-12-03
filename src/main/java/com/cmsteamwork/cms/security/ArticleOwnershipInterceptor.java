@@ -116,10 +116,39 @@ public class ArticleOwnershipInterceptor implements InnerInterceptor {
                 if (join.getRightItem() instanceof Table table && isArticle(table)) {
                     addCondition(plainSelect, table, scope);
                     applied = true;
+                } else if (join.getRightItem() != null
+                        && !(join.getRightItem() instanceof Table)
+                        && mentionsArticle(join.getRightItem())) {
+                    // P4：JOIN 右项是派生表 / 子查询且文本里含 article 时同样不能静默放行。
+                    throw new IllegalStateException("归属闸无法改写 JOIN 派生表，已拒绝执行："
+                            + join.getRightItem());
                 }
             }
         }
+        if (!applied && (plainSelect.getFromItem() == null
+                || !(plainSelect.getFromItem() instanceof Table))) {
+            // P4：FROM 是派生表 / 子查询。若文本里仍出现 article，说明归属条件没被追加，
+            // 静默放行等于越权（BR-ISO-003、arch §5.3 的「七条读路径全覆盖」）。
+            // 返回 null 会让 beforeQuery 静默通过，所以这里直接抛 500。
+            if (mentionsArticle(plainSelect.getFromItem())) {
+                throw new IllegalStateException("归属闸无法改写 FROM 派生表，已拒绝执行："
+                        + plainSelect.getFromItem());
+            }
+        }
         return applied;
+    }
+
+    /**
+     * 派生表 / 子查询里是否出现 {@code article} 表。
+     *
+     * <p>这些节点的 {@code toString()} 就是其 SQL 原文，因此这里用文本判定而不是再遍历 AST——
+     * 目的是「宁可报 500 也不静默放行」，判定精度只要不产生漏判即可。
+     */
+    private boolean mentionsArticle(Object item) {
+        if (item == null) {
+            return false;
+        }
+        return item.toString().toLowerCase(Locale.ROOT).contains(ARTICLE_TABLE);
     }
 
     private void addCondition(PlainSelect plainSelect, Table table, ArticleScope scope) {

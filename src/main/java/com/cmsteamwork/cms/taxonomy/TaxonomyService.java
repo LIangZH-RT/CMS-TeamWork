@@ -205,7 +205,7 @@ public class TaxonomyService {
     @Transactional
     public List<CategoryView> sortCategories(CategorySortRequest request) {
         List<CategorySortRequest.Item> items = request.items();
-        if (items == null || items.isEmpty() || items.size() > MAX_BATCH_SIZE) {
+        if (items == null || items.isEmpty()) {
             throw new ApiException(ErrorCode.BATCH_SIZE_INVALID);
         }
         Long parentId = request.parentId();
@@ -215,15 +215,25 @@ public class TaxonomyService {
                 throw new ApiException(ErrorCode.NOT_FOUND);
             }
             if (parent.getParentId() != null) {
-                throw new ApiException(ErrorCode.CATEGORY_DEPTH_EXCEEDED);
+                // api-spec §9.4.2 的错误清单里没有 40016；父级不是一级分类属于请求体不合法，
+                // 按 PARAM_INVALID 返回（40016 只用于「创建 / 改父级后层级超过 2 级」）。
+                throw new ApiException(ErrorCode.PARAM_INVALID);
             }
         }
 
+        // api-spec §4.18 / §3.3 40017：数量校验在**去重之后**，1～50 条。
+        // 重复 id 是请求里的冗余，不是错误，去重后照常执行。
         Set<Long> ids = new LinkedHashSet<>();
         for (CategorySortRequest.Item item : items) {
-            if (item.id() == null || item.sortOrder() == null || !ids.add(item.id())) {
+            if (item.id() == null || item.sortOrder() == null) {
                 throw new ApiException(ErrorCode.PARAM_INVALID);
             }
+            if (!ids.add(item.id())) {
+                throw new ApiException(ErrorCode.PARAM_INVALID);
+            }
+        }
+        if (ids.size() > MAX_BATCH_SIZE) {
+            throw new ApiException(ErrorCode.BATCH_SIZE_INVALID);
         }
 
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
