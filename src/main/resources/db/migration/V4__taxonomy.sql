@@ -1,12 +1,16 @@
 -- ==================== V4__taxonomy.sql ====================
--- 所有者：F。分类（两级树、排序、启停、逻辑删除）与标签（扁平的开放集合、逻辑删除）。
--- 依据：doc/db/schema.md §4.3（V4）、SRS BR-TAX-001/003/004/006~009、BR-DEL-002/007。
+-- 所有者：F（taxonomy/）。
+-- 【代写说明 2026-11-30，A】为解冻 M1，本脚本由 A 按 doc/db/schema.md §4.3 与
+-- doc/db/schema-reference.sql 拆分写出；表结构、索引、约束在合入前请 F 逐条核对，
+-- 合入后本文件即为 F 的迁移，后续变更只能追加新迁移（team-division.md §1.3 第 4 条）。
+-- 依赖：无。
 --
--- 两点容易误解的地方：
---   1. 名称唯一是「全局」的（不分父级），且不区分大小写（utf8mb4_0900_as_ci）；
---      唯一键带 deleted，因此删除后可以重建同名（BR-DEL-007）。
---   2. 数据库不约束「深度 ≤ 2」「父分类未删除」「被引用不能改名/删除」——
---      MySQL 无法用 CHECK 表达跨行规则，这些由 F 的 TaxonomyService 校验（TAX-01/02）。
+-- 分类（封闭的层级集合，≤ 2 级）与标签（开放集合、扁平）。
+-- 名称规则（api-spec §16-#2）：去首尾空白，1~50 字符，同类内不区分大小写唯一（utf8mb4_0900_as_ci）。
+-- 逻辑删除（BR-TAX-009、BR-DEL-002）：deleted = 0 未删除；删除时写入本行 id（@TableLogic(value = "0", delval = "id")）。
+-- 唯一键 (name, deleted) 让删除后可以重建同名（BR-DEL-007）。
+-- MySQL 不允许 CHECK 引用 AUTO_INCREMENT 列，所以「deleted ∈ {0, id}」「parent_id <> id」「深度 ≤ 2」
+-- 由 F 的 Service 校验（schema.md §6.3、TAX-01）。
 CREATE TABLE category (
   id         BIGINT      NOT NULL AUTO_INCREMENT,
   parent_id  BIGINT      NULL COMMENT '父分类；NULL = 一级分类；只能挂在一级分类下（BR-TAX-006）',
@@ -20,8 +24,8 @@ CREATE TABLE category (
   UNIQUE KEY uk_category_name (name, deleted),
   KEY idx_category_parent_sort (parent_id, sort_order, id),
   CONSTRAINT fk_category_parent FOREIGN KEY (parent_id) REFERENCES category (id),
-  CONSTRAINT ck_category_name    CHECK (CHAR_LENGTH(name) BETWEEN 1 AND 50 AND name = TRIM(name)),
-  CONSTRAINT ck_category_status  CHECK (status IN ('ENABLED', 'DISABLED')),
+  CONSTRAINT ck_category_name   CHECK (CHAR_LENGTH(name) BETWEEN 1 AND 50 AND name = TRIM(name)),
+  CONSTRAINT ck_category_status CHECK (status IN ('ENABLED', 'DISABLED')),
   CONSTRAINT ck_category_deleted CHECK (deleted >= 0)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '分类（BR-TAX-003、BR-TAX-006~009）';
 

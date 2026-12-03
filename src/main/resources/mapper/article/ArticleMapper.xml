@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  文章表的写路径（所有者 C）。
+  arch §5.3 第三层要求：内容保存、草稿删除、状态迁移是三条固定语句，
+  每条都在 SQL 里带归属 / 前状态条件——影响行数不是 1 由 Service 映射为 404 / 409。
+  这里刻意不提供「按 id 无条件更新」的方法，也不提供批量更新。
+-->
+<mapper namespace="com.cmsteamwork.cms.article.mapper.ArticleMapper">
+
+    <update id="updateContent">
+        UPDATE article
+        SET title                   = #{a.title},
+            content                 = #{a.content},
+            excerpt                 = #{a.excerpt},
+            category_id             = #{a.categoryId},
+            cover_media_id          = #{a.coverMediaId,jdbcType=BIGINT},
+            audio_media_id          = #{a.audioMediaId,jdbcType=BIGINT},
+            scheduled_publish_time  = #{a.scheduledPublishTime,jdbcType=TIMESTAMP},
+            version                 = version + 1,
+            updated_at              = #{a.updatedAt,jdbcType=TIMESTAMP}
+        WHERE id = #{a.id}
+          AND author_id = #{a.authorId}
+          AND version = #{expectedVersion}
+          AND deleted = 0
+          AND status IN ('DRAFT', 'REJECTED', 'UNPUBLISHED')
+    </update>
+
+    <update id="softDeleteDraft">
+        UPDATE article
+        SET deleted = id,
+            cover_media_id = NULL,
+            audio_media_id = NULL
+        WHERE id = #{id}
+          AND author_id = #{authorId}
+          AND deleted = 0
+          AND status = 'DRAFT'
+    </update>
+
+    <update id="transition">
+        UPDATE article
+        SET status = #{to}
+        <if test="clearScheduled">
+            , scheduled_publish_time = NULL
+        </if>
+        <if test="scheduledPublishTime != null">
+            , scheduled_publish_time = #{scheduledPublishTime,jdbcType=TIMESTAMP}
+        </if>
+        <if test="publishedAt != null">
+            , published_at = #{publishedAt,jdbcType=TIMESTAMP}
+        </if>
+        WHERE id = #{id}
+          AND status = #{from}
+          AND deleted = 0
+    </update>
+
+</mapper>

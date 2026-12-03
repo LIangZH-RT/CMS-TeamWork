@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  留痕只读（表所有者 H；C 只 SELECT，不写不改不删，INV-04）。
+  时间列是 created_at（服务端操作时间，UTC），对外字段名是 operated_at；
+  驳回类别列是 reject_category_code，对外字段名是 reject_category。
+-->
+<mapper namespace="com.cmsteamwork.cms.article.mapper.ArticleTrailMapper">
+
+    <sql id="trailColumns">
+        lg.article_id,
+        lg.action,
+        lg.created_at          AS operated_at,
+        lg.actor_type,
+        lg.actor_id,
+        u.username             AS actor_username,
+        lg.reason,
+        lg.reject_category_code AS reject_category
+    </sql>
+
+    <!-- 跨类型取最新：驳回与下架一起排，后续重新提交 / 通过 / 发布都不清除该值（SRS §7.2（3）） -->
+    <select id="selectLatestEvents" resultType="com.cmsteamwork.cms.article.query.ArticleTrailRow">
+        SELECT t.article_id, t.action, t.operated_at, t.actor_type, t.actor_id,
+               t.actor_username, t.reason, t.reject_category
+        FROM (
+            SELECT
+            <include refid="trailColumns"/>,
+            ROW_NUMBER() OVER (PARTITION BY lg.article_id ORDER BY lg.created_at DESC, lg.id DESC) AS rn
+            FROM audit_log lg
+            LEFT JOIN `user` u ON u.id = lg.actor_id
+            WHERE lg.article_id IN
+            <foreach collection="ids" item="articleId" open="(" separator="," close=")">
+                #{articleId}
+            </foreach>
+            AND lg.action IN ('REJECT', 'UNPUBLISH')
+        ) t
+        WHERE t.rn = 1
+    </select>
+
+    <!-- 最近一次提交审核：submitted_at 与提交轮次 ID（轮次不建表，轮次 = 这条留痕的 id） -->
+    <select id="selectLatestSubmissions" resultType="com.cmsteamwork.cms.article.query.ArticleSubmissionRow">
+        SELECT t.article_id, t.submission_id, t.submitted_at
+        FROM (
+            SELECT lg.article_id,
+                   lg.id         AS submission_id,
+                   lg.created_at AS submitted_at,
+                   ROW_NUMBER() OVER (PARTITION BY lg.article_id ORDER BY lg.created_at DESC, lg.id DESC) AS rn
+            FROM audit_log lg
+            WHERE lg.article_id IN
+            <foreach collection="ids" item="articleId" open="(" separator="," close=")">
+                #{articleId}
+            </foreach>
+            AND lg.action = 'SUBMIT'
+        ) t
+        WHERE t.rn = 1
+    </select>
+
+    <select id="selectLatestByAction" resultType="com.cmsteamwork.cms.article.query.ArticleTrailRow">
+        SELECT
+        <include refid="trailColumns"/>
+        FROM audit_log lg
+        LEFT JOIN `user` u ON u.id = lg.actor_id
+        WHERE lg.article_id = #{articleId}
+          AND lg.action = #{action}
+        ORDER BY lg.created_at DESC, lg.id DESC
+        LIMIT 1
+    </select>
+
+    <select id="countByArticle" resultType="int">
+        SELECT COUNT(*) FROM audit_log WHERE article_id = #{articleId}
+    </select>
+
+</mapper>
