@@ -14,7 +14,13 @@
  * {@code article/flow}、{@code audit/}、{@code common/} 里落替身，也不复制对方的类
  * （module-boundaries.md 第 3 节第 4、5 条）。
  *
- * <p>当前这些接口没有实现类：审核写接口在所有者合入前无法装配 Bean，
- * 这是有意的阻塞，而不是遗漏（module-boundaries.md 第 4 节）。
+ * <p><b>当前实现</b>（各自在所有者包里、待所有者认领）：
+ * <ul>
+ *   <li>{@code article/flow/ReviewArticleGatewayAdapter} → 本包的 {@code ReviewArticleGateway}；</li>
+ *   <li>{@code audit/AuditTrailAdapter} → 本包的 {@code AuditTrailGateway}。</li>
+ * </ul>
+ * 共享枚举 {@code common/enums/ArticleStatus} / {@code AuditAction} 已落位，
+ * 端口 DTO 仍用 {@code String} 表示动作与状态代码，二者在适配器这一层转换——
+ * 端口不 import 对方的枚举，依赖方向仍是「所有者 → D」。
  */
 package com.cmsteamwork.cms.article.review.port;
