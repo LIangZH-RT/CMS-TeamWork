@@ -41,7 +41,8 @@ public class AutoPublishTask {
     }
 
     /**
-     * 每 {@code cms.publish.scan-interval}（默认 30s）扫一次，满足“到期后 60 秒内上线”。
+     * 每 {@code cms.publish.scan-interval} 扫一次，满足“到期后 60 秒内上线”。
+     * {@code application.properties} 把它覆盖为 15s（注解上的 30s 只是缺省值）。
      * 用 fixedDelay 而非 fixedRate：上一轮没跑完不会并发堆积。
      */
     @Scheduled(fixedDelayString = "${cms.publish.scan-interval:30000}")
