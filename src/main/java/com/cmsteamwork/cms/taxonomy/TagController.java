@@ -2,7 +2,7 @@ package com.cmsteamwork.cms.taxonomy;
 
 import com.cmsteamwork.cms.common.ApiResponse;
 import com.cmsteamwork.cms.security.RequiresPermission;
-import com.cmsteamwork.cms.taxonomy.dto.PageResult;
+import com.cmsteamwork.cms.common.dto.PageResult;
 import com.cmsteamwork.cms.taxonomy.dto.TagCreateRequest;
 import com.cmsteamwork.cms.taxonomy.dto.TagRenameRequest;
 import com.cmsteamwork.cms.taxonomy.dto.TagView;

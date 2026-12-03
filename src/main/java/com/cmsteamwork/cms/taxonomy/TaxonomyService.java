@@ -9,7 +9,7 @@ import com.cmsteamwork.cms.taxonomy.dto.CategoryCreateRequest;
 import com.cmsteamwork.cms.taxonomy.dto.CategorySortRequest;
 import com.cmsteamwork.cms.taxonomy.dto.CategoryUpdateRequest;
 import com.cmsteamwork.cms.taxonomy.dto.CategoryView;
-import com.cmsteamwork.cms.taxonomy.dto.PageResult;
+import com.cmsteamwork.cms.common.dto.PageResult;
 import com.cmsteamwork.cms.taxonomy.dto.TagView;
 import com.cmsteamwork.cms.taxonomy.entity.Category;
 import com.cmsteamwork.cms.taxonomy.entity.Tag;
