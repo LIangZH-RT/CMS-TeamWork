@@ -56,7 +56,10 @@ public class AuditTrailAdapter implements AuditTrailGateway {
                 event.rejectCategory(),
                 event.publishedAt(),
                 event.relatedSubmissionId(),
-                event.publishedImmediately());
+                event.publishedImmediately(),
+                // 审核流不涉及改期：scheduleFrom/scheduleTo 保持 null
+                null,
+                null);
     }
 
     /**

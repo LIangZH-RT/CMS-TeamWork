@@ -2,6 +2,7 @@ package com.cmsteamwork.cms.article.mapper;
 
 import com.cmsteamwork.cms.article.query.ArticleSubmissionRow;
 import com.cmsteamwork.cms.article.query.ArticleTrailRow;
+import com.cmsteamwork.cms.security.ArticleScopeExempt;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -24,10 +25,14 @@ import java.util.List;
 @Mapper
 public interface ArticleTrailMapper {
 
-    /** 一批文章的「最近一次驳回或下架」：窗口函数按操作时间跨类型取最新一条。 */
+    /** 一批文章的「最近一次驳回或下架」：窗口函数按操作时间跨类型取最新一条。
+     *  豁免归属闸：FROM 是子查询派生表，子查询里只查 audit_log（不查 article 表），
+     *  文本 mentionsArticle 误匹配 article_id 列名；article_ids 由调用方传入，安全边界在 Service 层。 */
+    @ArticleScopeExempt
     List<ArticleTrailRow> selectLatestEvents(@Param("ids") Collection<Long> ids);
 
-    /** 一批文章最近一次「提交审核」留痕（时间 + ID）。 */
+    /** 一批文章最近一次「提交审核」留痕（时间 + ID）。同上豁免理由。 */
+    @ArticleScopeExempt
     List<ArticleSubmissionRow> selectLatestSubmissions(@Param("ids") Collection<Long> ids);
 
     /** 单篇文章某类事件的最新一条（详情用；{@code action} 取 {@code REJECT} / {@code UNPUBLISH}）。 */
