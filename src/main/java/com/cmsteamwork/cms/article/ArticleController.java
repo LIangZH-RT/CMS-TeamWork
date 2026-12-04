@@ -1,16 +1,21 @@
 package com.cmsteamwork.cms.article;
 
 import com.cmsteamwork.cms.article.dto.ArticleCreateRequest;
+import com.cmsteamwork.cms.article.dto.ArticleFlowResult;
 import com.cmsteamwork.cms.article.dto.ArticleListItemView;
 import com.cmsteamwork.cms.article.dto.ArticleUpdateRequest;
 import com.cmsteamwork.cms.article.dto.ArticleView;
 import com.cmsteamwork.cms.article.dto.BatchDeleteRequest;
+import com.cmsteamwork.cms.article.dto.RescheduleRequest;
+import com.cmsteamwork.cms.article.flow.ArticleStateMachine;
+import com.cmsteamwork.cms.auth.CurrentUserHolder;
 import com.cmsteamwork.cms.common.ApiException;
 import com.cmsteamwork.cms.common.ApiResponse;
 import com.cmsteamwork.cms.common.ErrorCode;
 import com.cmsteamwork.cms.common.dto.BatchResult;
 import com.cmsteamwork.cms.common.dto.PageResult;
 import com.cmsteamwork.cms.security.RequiresPermission;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,14 +31,19 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * 文章接口 #6～#10、#42（<b>归属 C</b>；api-spec §6.1～§6.5.1）。
+ * 文章接口 #6～#10、#11～#13、#42（<b>归属 C + G</b>；api-spec §6.1～§6.5.1、§5.1～§5.3）。
  *
- * <p>本类只做三件事：接收参数、调 Service、包统一响应体。所有业务判定都在 Service 与 SQL 里，
- * 权限判定只由 {@link RequiresPermission} 注解完成——<b>这里不写任何 if (admin)</b>：
- * 权限闸拦管理员对内容接口的调用（返回 404），归属闸拦编辑访问他人文章（也返回 404）。
+ * <p>本类只做三件事：接收参数、调 Service / 状态机、包统一响应体。所有业务判定都在
+ * Service、状态机与 SQL 里，权限判定只由 {@link RequiresPermission} 注解完成——
+ * <b>这里不写任何 if (admin)</b>：权限闸拦管理员对内容接口的调用（返回 404），
+ * 归属闸拦编辑访问他人文章（也返回 404）。
  *
  * <p>为什么每个方法都必须有 {@code @RequiresPermission}：启动时的
  * {@code PermissionCoverageChecker} 会扫描全部后台接口，漏一个应用就起不来（BR-RBAC-003）。
+ *
+ * <p><b>#11/#12/#13 说明</b>：编辑侧状态迁移（提交 / 撤回 / 改期）归属 G，
+ * 业务逻辑在 {@link ArticleStateMachine}。Controller 只负责解析路径参数、
+ * 调状态机、包响应，不判状态、不写留痕。
  */
 @RestController
 @RequestMapping("/api/articles")
@@ -42,13 +52,16 @@ public class ArticleController {
     private final ArticleService articleService;
     private final ArticleQueryService queryService;
     private final ArticleScopeResolver scopeResolver;
+    private final ArticleStateMachine stateMachine;
 
     public ArticleController(ArticleService articleService,
                              ArticleQueryService queryService,
-                             ArticleScopeResolver scopeResolver) {
+                             ArticleScopeResolver scopeResolver,
+                             ArticleStateMachine stateMachine) {
         this.articleService = articleService;
         this.queryService = queryService;
         this.scopeResolver = scopeResolver;
+        this.stateMachine = stateMachine;
     }
 
     /**
@@ -161,5 +174,50 @@ public class ArticleController {
             throw new ApiException(ErrorCode.PARAM_INVALID);
         }
         return ApiResponse.ok(articleService.batchDelete(request));
+    }
+
+    // ========================================================================
+    //  #11～#13 编辑侧状态迁移（归属 G）
+    // ========================================================================
+
+    /**
+     * #11 提交审核（api-spec §5.1）。
+     *
+     * <p>状态机校验起点必须是 DRAFT / REJECTED / UNPUBLISHED，正文必须有标题、内容与分类。
+     * 迁移为 PENDING_REVIEW，同时写一条 SUBMIT 留痕。
+     */
+    @PostMapping("/{id}/submit")
+    @RequiresPermission("article:submit")
+    public ApiResponse<ArticleFlowResult> submit(@PathVariable("id") long id) {
+        long actorId = CurrentUserHolder.require().userId();
+        return ApiResponse.ok(stateMachine.submit(id, actorId));
+    }
+
+    /**
+     * #12 撤回待发布文章（api-spec §5.2）。
+     *
+     * <p>只有 SCHEDULED 状态能撤回，且预定发布时间必须尚未到达。撤回后回到 DRAFT、
+     * 预定时间置空，同时写一条 WITHDRAW 留痕。
+     */
+    @PostMapping("/{id}/withdraw")
+    @RequiresPermission("article:withdraw")
+    public ApiResponse<ArticleFlowResult> withdraw(@PathVariable("id") long id) {
+        long actorId = CurrentUserHolder.require().userId();
+        return ApiResponse.ok(stateMachine.withdraw(id, actorId));
+    }
+
+    /**
+     * #13 改期（api-spec §5.3）。
+     *
+     * <p>只有 SCHEDULED 状态能改期，新的预定发布时间必须晚于当前时刻。
+     * 状态保持 SCHEDULED，只更新 {@code scheduled_publish_time} 列，
+     * 留痕记录变更前后两个时间。
+     */
+    @PostMapping("/{id}/reschedule")
+    @RequiresPermission("article:reschedule")
+    public ApiResponse<ArticleFlowResult> reschedule(@PathVariable("id") long id,
+                                                     @Valid @RequestBody RescheduleRequest request) {
+        long actorId = CurrentUserHolder.require().userId();
+        return ApiResponse.ok(stateMachine.reschedule(id, actorId, request.scheduledPublishTime()));
     }
 }
