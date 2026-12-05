@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: CMS-TeamWork 前后端统一接口（草案）
-  version: 0.2.0
+  version: 0.3.0
   license:
     name: Proprietary (team internal draft)
   description: '依据 CMS-SRS.md v2.6 与 doc/context/architecture.md。与 doc/api/api-spec.md 一致；详细规则、错误码与追溯以 doc/api/api-spec.md 为准。
@@ -14,7 +14,10 @@ info:
 
 
 
-    v0.2（SRS v2.6）：新增 #33～#44 共 12 个接口，11 处已有接口改动，新增 7 个错误码，见 api-spec §17。另有匿名健康检查，不计入 44 个业务接口，见 api-spec §1.7。'
+    v0.2（SRS v2.6）：新增 #33～#44 共 12 个接口，11 处已有接口改动，新增 7 个错误码，见 api-spec §17。另有匿名健康检查，不计入 44 个业务接口，见 api-spec §1.7。
+
+
+    v0.3：facets.categories 由扁平 TaxonomyBrief[] 改为树形 PublicCategoryNode[]，与 api-spec §4.7.1、SRS FR-PUBLIC-001 一致；接口数量与其余字段不变。'
 servers:
 - url: /
   description: 同源部署，Nginx 反向代理 /api/**
@@ -1399,7 +1402,10 @@ paths:
 
 
 
-        v2.6：一级分类筛选含子分类；facets.categories 只含启用分类；文章自身分类即使已停用也照常返回。'
+        v2.6：一级分类筛选含子分类；facets.categories 只含启用分类；文章自身分类即使已停用也照常返回。
+
+
+        v0.3：facets.categories 为树形（PublicCategoryNode，一级带 children），与 SRS FR-PUBLIC-001「分类导航只返回启用分类树」一致。'
       security: []
       operationId: listPublicArticles
       parameters:
@@ -3133,16 +3139,35 @@ components:
       required:
       - categories
       - tags
-      description: 【补充】全部已发布文章引用的分类与标签，按 id 升序；与本次筛选、分页无关
+      description: 【补充】全部已发布文章引用的分类与标签，与本次筛选、分页无关。categories 为启用分类的树形结构（v0.3，按 SRS FR-PUBLIC-001）；tags 按 id 升序
       properties:
         categories:
           type: array
+          description: 一级分类，按 sort_order、id 升序；只含启用分类，父分类停用时整枝不出现
           items:
-            $ref: '#/components/schemas/TaxonomyBrief'
+            $ref: '#/components/schemas/PublicCategoryNode'
         tags:
           type: array
           items:
             $ref: '#/components/schemas/TaxonomyBrief'
+    PublicCategoryNode:
+      type: object
+      required:
+      - id
+      - name
+      - children
+      description: 公开导航用的分类节点（api-spec §4.7.1）。只含公开白名单允许的 id 与 name，避免把 parent_id、sort_order、status、in_use 带进匿名响应
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        children:
+          type: array
+          description: 二级分类，按 sort_order、id 升序；二级分类的 children 恒为 []
+          items:
+            $ref: '#/components/schemas/PublicCategoryNode'
     PublicArticlePage:
       allOf:
       - $ref: '#/components/schemas/PageMeta'
