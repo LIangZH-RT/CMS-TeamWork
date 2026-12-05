@@ -47,11 +47,11 @@ describe('§4.14 白名单投影', () => {
 })
 
 describe('公开列表请求', () => {
-  it('只发白名单参数；facets 只保留 id 与 name', async () => {
+  it('只发白名单参数；facets 分类按树形投影（§4.7.1 CategoryNode）', async () => {
     let seen
     const adapter = async (config) => {
       seen = config.params
-      const data = { code: 0, message: 'OK', data: { items: [], page: 1, page_size: 10, total: 0, facets: { categories: [{ id: 1, name: 'c', in_use: true }], tags: [{ id: 2, name: 't', created_at: 'x' }] } } }
+      const data = { code: 0, message: 'OK', data: { items: [], page: 1, page_size: 10, total: 0, facets: { categories: [{ id: 1, name: 'c', in_use: true, children: [{ id: 8, name: 'k', parent_id: 1, children: [] }] }], tags: [{ id: 2, name: 't', created_at: 'x' }] } } }
       return { data, status: 200, statusText: 'OK', headers: {}, config }
     }
     const orig = http.defaults.adapter
@@ -61,7 +61,11 @@ describe('公开列表请求', () => {
       const ok = await listPublicArticles({ q: 'jvm', tag_ids: ['1'], with_facets: true, status: 'DRAFT', author_id: 3 })
       expect(Object.keys(seen).sort()).toEqual(['category_id', 'page', 'page_size', 'q', 'tag_ids', 'with_facets'])
       expect(seen.status).toBeUndefined()
-      expect(ok.facets).toEqual({ categories: [{ id: 1, name: 'c' }], tags: [{ id: 2, name: 't' }] })
+      // in_use / parent_id / created_at 等非白名单字段一律丢弃，children 递归投影
+      expect(ok.facets).toEqual({
+        categories: [{ id: 1, name: 'c', children: [{ id: 8, name: 'k', children: [] }] }],
+        tags: [{ id: 2, name: 't' }],
+      })
     } finally {
       http.defaults.adapter = orig
     }
