@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  公开读模型（所有者 A，包 publicapi/）。本文件只有 SELECT。
+
+  表所有者：article / media_file → C、E；category / tag / article_tag → F。
+  本文件只做只读联表（module-boundaries.md §3 第 3 条），PR 里 @ 三位所有者。
+
+  §1 不写 status 条件：可见性由 ArticleScopeBinder(PUBLIC) + ArticleOwnershipInterceptor
+     追加 status = 'PUBLISHED'（INV-10、arch §5.5）。这里再写一遍 = 两处保证 = 迟早不一致。
+  §2 deleted = 0 必须手写：@TableLogic 只管 MP 的 Wrapper 查询，手写 XML 不生效
+     （AGENTS.md §4、team-division.md §3.5 第 10 条）。
+  §3 归属拦截器只改写顶层与 JOIN 里的 article，子查询不追加。下面用到 article 的语句
+     都把它放在顶层 FROM，因此拦截器一定命中。
+-->
+<mapper namespace="com.cmsteamwork.cms.publicapi.mapper.PublicArticleMapper">
+
+    <!-- 列表 / 详情的公共投影：只给白名单要用到的列，多列一律不查。 -->
+    <sql id="articleColumns">
+        a.id,
+        a.title,
+        a.excerpt,
+        a.published_at,
+        a.category_id,
+        c.name AS category_name,
+        a.cover_media_id,
+        a.audio_media_id
+    </sql>
+
+    <!--
+      列表筛选。q 里的四类条件与后台 #6 语义一致，但只保留公开参数：
+      没有 status / author_id / 时间范围（它们要么改变可见性，要么是后台专用）。
+    -->
+    <sql id="filters">
+        a.deleted = 0
+        <if test="q.categoryId != null">
+            <!-- 一级分类含子分类（BR-SEARCH-008）。子查询只读 category，不涉及 article。
+                 分类的启用状态不影响筛选：停用分类下的已发布文章仍可按 ID 筛出（api-spec §11.1） -->
+            AND a.category_id IN (
+                SELECT c2.id FROM category c2
+                WHERE c2.deleted = 0
+                  AND (c2.id = #{q.categoryId} OR c2.parent_id = #{q.categoryId})
+            )
+        </if>
+        <if test="q.tagIds != null and !q.tagIds.isEmpty()">
+            <!-- 交集语义（BR-SEARCH-005）：命中的不同标签数必须等于请求标签数。
+                 写成 tag_id IN (...) 是并集，会多返回只命中一个标签的文章 -->
+            AND a.id IN (
+                SELECT at.article_id
+                FROM article_tag at
+                WHERE at.tag_id IN
+                <foreach collection="q.tagIds" item="tagId" open="(" separator="," close=")">
+                    #{tagId}
+                </foreach>
+                GROUP BY at.article_id
+                HAVING COUNT(DISTINCT at.tag_id) = #{q.tagCount}
+            )
+        </if>
+        <if test="q.keywordLike != null">
+            <!-- 关键字已按字面转义（\ % _），两侧的 % 由 Java 侧拼好（api-spec §11.1）。
+                 不要改回 CONCAT('%', #{q}, '%')：那样 % 与 _ 会变回通配符 -->
+            AND (
+                a.title LIKE #{q.keywordLike} ESCAPE '\\'
+                OR a.excerpt LIKE #{q.keywordLike} ESCAPE '\\'
+            )
+        </if>
+    </sql>
+
+    <select id="selectPage" resultType="com.cmsteamwork.cms.publicapi.dto.PublicArticleRow">
+        SELECT
+        <include refid="articleColumns"/>
+        FROM article a
+        INNER JOIN category c ON c.id = a.category_id
+        WHERE
+        <include refid="filters"/>
+        <!-- 顺序：REQUESTED 在白名单里只剩 published_at 一个；同时间按 id 同向，保证分页稳定（BR-SEARCH-007）。
+             不可省略 id：同一秒发布的多篇文章在无 tie-breaker 时跨页会重复或漏项 -->
+        ORDER BY ${orderColumn} ${orderDirection}, a.id ${orderDirection}
+        LIMIT #{q.offset}, #{q.limit}
+    </select>
+
+    <!--
+      total 必须与列表用同一条 FROM 形状：列表 INNER JOIN 了 category，
+      计数若少这一个 JOIN，当某分类被逻辑删除时两者就会给出不同的数（X-ISO-03）。
+    -->
+    <select id="count" resultType="long">
+        SELECT COUNT(*)
+        FROM article a
+        INNER JOIN category c ON c.id = a.category_id
+        WHERE
+        <include refid="filters"/>
+    </select>
+
+    <select id="selectPublicArticle" resultType="com.cmsteamwork.cms.publicapi.dto.PublicArticleRow">
+        SELECT
+        <include refid="articleColumns"/>,
+        a.content
+        FROM article a
+        INNER JOIN category c ON c.id = a.category_id
+        WHERE a.id = #{id}
+          AND a.deleted = 0
+    </select>
+
+    <select id="selectTagsOfArticles" resultType="com.cmsteamwork.cms.publicapi.dto.TagRow">
+        SELECT at.article_id, t.id AS tag_id, t.name
+        FROM article_tag at
+        INNER JOIN tag t ON t.id = at.tag_id
+        WHERE at.article_id IN
+        <foreach collection="ids" item="articleId" open="(" separator="," close=")">
+            #{articleId}
+        </foreach>
+          AND t.deleted = 0
+        ORDER BY t.id
+    </select>
+
+    <select id="selectTagsOf" resultType="com.cmsteamwork.cms.publicapi.dto.TagRow">
+        SELECT at.article_id, t.id AS tag_id, t.name
+        FROM article_tag at
+        INNER JOIN tag t ON t.id = at.tag_id
+        WHERE at.article_id = #{articleId}
+          AND t.deleted = 0
+        ORDER BY t.id
+    </select>
+
+    <!--
+      导航聚合：被已发布文章引用的分类。article 在顶层 FROM 里，拦截器会追加
+      status = 'PUBLISHED'，所以 DISTINCT 天然只收已发布文章的引用，下架后立即消失。
+
+      父分类信息用 LEFT JOIN 带出：子分类被引用、父分类停用时整枝丢弃（BR-TAX-008），
+      这在 Java 组装阶段判定，SQL 不提前过滤——提前过滤会同时丢掉「父分类只是容器、
+      自身没被引用」的合法情形。
+    -->
+    <select id="selectReferencedCategories" resultType="com.cmsteamwork.cms.publicapi.dto.PublicCategoryRow">
+        SELECT DISTINCT
+               c.id,
+               c.name,
+               c.parent_id,
+               c.sort_order,
+               c.status,
+               p.name       AS parent_name,
+               p.sort_order AS parent_sort_order,
+               p.status     AS parent_status,
+               p.deleted    AS parent_deleted,
+               p.parent_id  AS grandparent_id
+        FROM article a
+        INNER JOIN category c ON c.id = a.category_id
+        LEFT JOIN category p ON p.id = c.parent_id
+        WHERE a.deleted = 0
+          AND c.deleted = 0
+    </select>
+
+    <select id="selectReferencedTags" resultType="com.cmsteamwork.cms.publicapi.dto.PublicTagRow">
+        SELECT DISTINCT t.id, t.name
+        FROM article a
+        INNER JOIN article_tag at ON at.article_id = a.id
+        INNER JOIN tag t ON t.id = at.tag_id
+        WHERE a.deleted = 0
+          AND t.deleted = 0
+        ORDER BY t.id
+    </select>
+</mapper>
