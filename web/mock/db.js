@@ -2,7 +2,8 @@
 // 故意带上状态、作者、驳回意见、预定时间等内部字段，用来验证接口层只输出 §8.2 白名单。
 // 分类 7「测试」、标签 15「Rust」只被未发布文章引用：facets 不应出现它们（api-spec §4.14 PublicFacets）。
 
-// 分类最多两级（BR-TAX-006）。parent_id / status 只给后台 #20；公开 facets 仍只用 id、name。
+// 分类最多两级（BR-TAX-006）。parent_id / status 只给后台 #20；公开 facets 只用 id、name、children，
+// 且只出现启用分类（§4.7.1 CategoryNode、§4.14）。
 export const categories = [
   { id: 1, name: '后端', parent_id: null, sort_order: 10, status: 'ENABLED' },
   { id: 2, name: '前端', parent_id: null, sort_order: 20, status: 'ENABLED' },

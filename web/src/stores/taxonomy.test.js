@@ -21,6 +21,17 @@ describe('taxonomy store（facets）', () => {
     expect(s.tagById(9)?.name).toBe('JVM')
     expect(s.categoryById('7')).toBeNull()
   })
+  it('分类是树形：categoryById 能查到子分类，flatCategories 展开整棵树', async () => {
+    getPublicFacets.mockResolvedValue({
+      categories: [{ id: 1, name: '后端', children: [{ id: 16, name: 'Spring', children: [] }] }],
+      tags: [],
+    })
+    const s = useTaxonomy()
+    await s.ensure()
+    expect(s.categories.map((c) => c.id)).toEqual([1])
+    expect(s.categoryById('16')?.name).toBe('Spring')
+    expect(s.flatCategories.map((c) => c.id)).toEqual([1, 16])
+  })
   it('失败标记 error，再次 ensure 会重试', async () => {
     getPublicFacets.mockRejectedValueOnce(new Error('x')).mockResolvedValueOnce({ categories: [], tags: [] })
     const s = useTaxonomy()
