@@ -37,8 +37,12 @@ import org.springframework.web.bind.annotation.RestController;
  * 由 {@code success} / {@code error_code} 两列区分——{@code operation} 列只是分类，
  * 查询时不必再为失败另立一套代码。登录失败不记尝试的登录名（BR-OPLOG-003）。
  *
- * <p>#1 CSRF 令牌与 #2 注册不记：两者都是匿名请求（操作人为空），SRS BR-OPLOG-001 只点名
- * 「登录成功、登录失败与登出」三类认证动作；注册产生的账号变更不在本次补齐范围内。
+ * <p>#2 注册也记（{@code AUTH} / {@code REGISTER}）：BR-OPLOG-001 的首句是「记录全部后台改变状态的请求
+ * （<b>新增</b>、修改、删除及批量操作）」，注册正是「新增」；它虽然是匿名请求（操作人为空、
+ * 切面按 {@code operator_id = NULL} 记），但日志的价值不在主体而在「哪个地址在什么时候建了账号」。
+ * 注意不记请求体（BR-OPLOG-003），所以日志里不会出现登录名与密码。
+ *
+ * <p>#1 CSRF 令牌不记：它是 GET，且不改任何状态。
  */
 @RestController
 @RequestMapping("/api/auth")
@@ -65,6 +69,8 @@ public class AuthController {
      */
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
+    @OperationLog(module = "AUTH", operation = "REGISTER", targetType = "USER",
+            targetId = "#result?.data()?.id()")
     public ApiResponse<UserView> register(@RequestBody RegisterRequest request) {
         return ApiResponse.ok(authService.register(request));
     }
