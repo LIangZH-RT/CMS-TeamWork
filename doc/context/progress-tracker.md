@@ -24,6 +24,12 @@
 
 ## Completed
 
+**2026-12-07 修复：`sort=字段,方向` 被 Spring 按逗号拆开，三个列表接口一律 40018** —— 真实后端联调暴露，契约 mock 不暴露（mock 自己 `split(',')`）。
+- **现象**：后台「我的文章」「全部文章」「操作日志」一进页面就弹「排序字段或方向不在允许范围内」且列表为空；前台点「最早发布」整页「文章列表加载失败」。#6 默认就带 `sort=updated_at,desc`、#44 默认带 `sort=created_at,desc`，所以后台是两个页面必现。
+- **根因**：Spring 默认 `StringToCollectionConverter` 把单个参数值按逗号拆成多项，`@RequestParam List<String> sort` 收到 `["updated_at","desc"]`；`ArticleFilter` / `PublicArticleQuery` / `SortParser` 要求每项都含逗号方向，于是一律抛 `400 SORT_FIELD_INVALID`。**契约没错**（openapi 是 `array + explode:true`，逗号属于值本身），错在绑定层。
+- **修复**：`config/WholeValueStringListConverter`（`Converter<String, List<String>>`）让单个参数值保持完整，在 `WebMvcConfig#addFormatters` 注册。重复传参（`sort=a,asc&sort=b,desc`）走 `String[]`→集合，不经过它，契约行为不变；空串仍得到空列表（与改前一致，`?status=` 不会被判 400）。影响面仅 `List<String>`：`tag_ids`（`List<Long>`）、`q` / `keyword` 不受影响；#6 的 `status` 从「逗号也当分隔」变为只认重复传参，与契约 mock 一致。
+- **回归测试**：`config/WholeValueStringListConverterTest` 直接调用 MVC 真实解析器 `RequestParamMethodArgumentResolver` + 生产代码的 `addFormatters`，钉住三种形态（单值含逗号、重复传参、空值）。`mvn -o test` 35 项通过（原 32 + 3）。**仍未做真实后端 E2E**：本机 MySQL 有服务但无凭据、Tomcat 10.1 的 `webapps/ROOT` 是 11-22 的旧工程，部署验证留待 M4 收尾。
+
 **2026-12-06 三个 PR 合并 + A 收尾（#31 / #29 / #30）** —— 合并顺序见 Current Phase；冲突只在 `audit/AuditRecord.java`、`audit/AuditWriter.java` 两处，按模块所有者取 H 版。
 - **#31 H（common / 留痕 / 操作日志）**：`common/aop` 的 `@OperationLog` + `@Order(1)` 切面 + `@Async` + `REQUIRES_NEW` 写入；`AuditWriter` 补齐 AUD-01～08 与 `actorType`、`relatedApprovalId`、`autoPublish`；`#19` 留痕查询与 `LatestTrailQuery`（窗口函数取最近驳回 / 下架）；`SortParser`、`TimeParam`；`system/` 的 #44 操作日志查询。
 - **#29 G（流程状态机 + 用户/角色管理）**：`article/flow/ArticleStateMachine` 承载提交 / 撤回 / 改期；`system/` 的 #33～#37（用户列表、启停、分配角色、角色与权限点只读）。
