@@ -47,11 +47,10 @@ public class UserController {
             @RequestParam(name = "role", required = false) Role role,
             @RequestParam(name = "status", required = false) AccountStatus status,
             @RequestParam(name = "sort", required = false) String sort,
-            @RequestParam(name = "order", required = false) String order,
             @RequestParam(name = "page", required = false, defaultValue = "1") Integer page,
             @RequestParam(name = "page_size", required = false, defaultValue = "20") Integer pageSize) {
         return ApiResponse.ok(userManagementService.listUsers(
-                keyword, role, status, sort, order, page, pageSize));
+                keyword, role, status, sort, page, pageSize));
     }
 
     /**

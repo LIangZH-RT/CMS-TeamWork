@@ -28,7 +28,7 @@ import java.util.Set;
  * <ul>
  *   <li>启停 / 降角色时：必须保留至少一个启用的管理员（BR-USER-003、40909）；</li>
  *   <li>提升为管理员时：编辑名下不能有文章（BR-ROLE-003、40910）——管理员不写文章（BR-ROLE-002）；</li>
- *   <li>排序字段：只允许 {@code created_at / updated_at / username} 三个（防 SQL 注入）。</li>
+ *   <li>排序字段：只允许 {@code created_at / username} 两个（防 SQL 注入）。</li>
  * </ul>
  *
  * <p>本类<b>不判权限</b>（切面判）、不判"能不能改自己"——让管理员可以停用自己做权限降级演练，
@@ -38,7 +38,7 @@ import java.util.Set;
 public class UserManagementService {
 
     /** 允许的排序列（白名单）。 */
-    private static final Set<String> ALLOWED_SORT_FIELDS = Set.of("created_at", "updated_at", "username");
+    private static final Set<String> ALLOWED_SORT_FIELDS = Set.of("created_at", "username");
 
     private final AdminUserQueryMapper queryMapper;
     private final UserMapper userMapper;
@@ -59,17 +59,19 @@ public class UserManagementService {
     /**
      * 用户列表（后台管理）。
      *
-     * <p>排序字段只接受白名单内的值，方向只接受 ASC / DESC。两者都不合法时返回 40018。
+     * <p>排序参数按 api-spec §5.6 与 §5.8 的统一形态取 {@code sort=字段,方向}（默认 {@code created_at,desc}），
+     * 与标签列表的 {@code sort=name,asc} 同形，不另设 {@code order} 参数。
+     * 字段白名单 {@code created_at / username}；字段或方向不合法一律返回 40018。
      * keyword / role / status 为 null / 空时不筛选。
      *
-     * @param sortField  排序列（created_at / updated_at / username）
-     * @param sortDir    ASC / DESC
+     * @param rawSort {@code 字段,方向}；为空时取默认值
      */
     public PageResult<AdminUserView> listUsers(String keyword, Role role, AccountStatus status,
-                                               String sortField, String sortDir,
+                                               String rawSort,
                                                int page, int pageSize) {
-        String safeOrderBy = validateSortField(sortField);
-        String safeOrderDir = validateSortDir(sortDir);
+        String[] order = parseSort(rawSort);
+        String safeOrderBy = order[0];
+        String safeOrderDir = order[1];
         int safePage = Math.max(1, page);
         int safePageSize = Math.min(100, Math.max(1, pageSize));
 
@@ -174,25 +176,23 @@ public class UserManagementService {
     //  公共方法
     // ============================================================================
 
-    private String validateSortField(String field) {
-        if (field == null || field.isBlank()) {
-            return "created_at"; // 默认按创建时间倒序
-        }
-        String normalized = field.trim().toLowerCase();
-        if (!ALLOWED_SORT_FIELDS.contains(normalized)) {
+    /**
+     * 解析 {@code sort=字段,方向}，默认 {@code created_at,desc}；字段白名单与方向不合法 → 40018。
+     *
+     * @return {@code [列名, ASC|DESC]}
+     */
+    private String[] parseSort(String rawSort) {
+        String sort = rawSort == null || rawSort.isBlank() ? "created_at,desc" : rawSort.strip();
+        String[] parts = sort.split(",", -1);
+        if (parts.length != 2) {
             throw new ApiException(ErrorCode.SORT_FIELD_INVALID);
         }
-        return normalized;
-    }
-
-    private String validateSortDir(String dir) {
-        if (dir == null || dir.isBlank()) {
-            return "DESC"; // 默认倒序
+        String field = parts[0].strip().toLowerCase();
+        String direction = parts[1].strip().toLowerCase();
+        if (!ALLOWED_SORT_FIELDS.contains(field)
+                || (!"asc".equals(direction) && !"desc".equals(direction))) {
+            throw new ApiException(ErrorCode.SORT_FIELD_INVALID);
         }
-        String upper = dir.trim().toUpperCase();
-        if (!"ASC".equals(upper) && !"DESC".equals(upper)) {
-            throw new ApiException(ErrorCode.PARAM_INVALID, "排序方向只能是 ASC 或 DESC");
-        }
-        return upper;
+        return new String[]{field, direction.toUpperCase()};
     }
 }

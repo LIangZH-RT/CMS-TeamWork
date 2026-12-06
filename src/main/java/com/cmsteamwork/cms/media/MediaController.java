@@ -56,7 +56,7 @@ public class MediaController {
     @ResponseStatus(HttpStatus.CREATED)
     @RequiresPermission("media:upload")
     @OperationLog(module = "MEDIA", operation = "MEDIA_UPLOAD",
-            targetType = "MEDIA", targetId = "#result?.data()?.mediaId()")
+            targetType = "MEDIA", targetId = "#result?.data()?.mediaId")
     public ApiResponse<MediaView> upload(@PathVariable("id") long articleId,
                                          @RequestParam(value = "usage", required = false) String usage,
                                          @RequestParam(value = "file", required = false) MultipartFile file) {
