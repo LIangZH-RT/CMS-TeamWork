@@ -8,7 +8,7 @@
 
 ## Current Phase
 
-**M4 主干整合完成（2026-12-06）：#31 / #29 / #30 依次合入 `main`。** H 的 `common/` 与 `@OperationLog`、G 的流程状态机与用户/角色管理、A 的公开读 #30/#31/#32 都在主干上；`mvn -o test` 31 项通过，`web` vitest 108 项、eslint、`vite build` 通过。**未做真实后端联调**：本机 MySQL 服务停止、无 Tomcat 10.1，启动验证留待 M4 收尾。
+**M4 主干整合完成（2026-12-06）：#31 / #29 / #30 依次合入 `main`。** H 的 `common/` 与 `@OperationLog`、G 的流程状态机与用户/角色管理、A 的公开读 #30/#31/#32 都在主干上；`mvn -o test` 32 项通过，`web` vitest 108 项、eslint、`vite build` 通过。**未做真实后端联调**：本机 MySQL 服务停止、无 Tomcat 10.1，启动验证留待 M4 收尾。
 
 `src/` 44 个接口已全部有实现；`web/` 开发默认已切到真实后端（`VITE_USE_MOCK=false`），契约 mock 保留为 `npm run dev:mock` 的演示路径。分工见 `doc/context/team-division.md`。
 
@@ -32,6 +32,7 @@
   - **操作日志覆盖全部写接口**：不再只补 7 处 `TODO(H)`，按 BR-OPLOG-001 一次补齐 AUTH 2、ARTICLE 7、REVIEW 5、MEDIA 1、TAX 8（F 的包）、USER 2（G 的包）。批量接口不填 `targetId`；成功时目标 id 用 SpEL 从返回值取。操作码最长 22，未超 `VARCHAR(24)`。
   - **前端去 mock**：`.env.development` 改 `VITE_USE_MOCK=false`，契约 mock 保留为 `npm run dev:mock`。新增 `web/src/api/contract.test.js`：把 `src/api/*.js` 的请求路径与 `openapi.yaml` 的 `paths` 对账（已做反向验证：改一条契约路径即失败）。这是去 mock 唯一能自动化的部分——字段级对账仍需真实后端。
   - **评审报告** `doc/report/评审报告-M4整合.md`：合并过程、遗留风险、评分表逐项对照。
+  - **两轴代码评审后的七处修复**（各自独立提交）：媒体上传 `targetId` 的 SpEL 属性访问；#34/#35 拒绝自操作 40909；#12 撤回删掉「预定时间未到达」的错误前置；#13 改期补 `40902`；`countArticlesByAuthor` 去掉 `deleted = 0`（BR-ROLE-005 是全库唯一要算已删文章的例外）；#30 非正整数 ID 返回 400；#2 注册补 `@OperationLog`（BR-OPLOG-001 的「新增」）。
 
 **2026-12-04 四个评审 PR 合并（#25 / #20 / #24 / #21 + 收尾 #26）** —— 合并顺序由依赖决定：#25 最先（`common/dto` 与 `ArticleRepository` 是 #21 适配层的前提），#20 / #24 与之无文件级冲突，#21 最后。
 - **#25 文章模块**（原 #22 的评审项）：`@Version` 落地（XML 里的 `version = version + 1` 保留，两条路径各自只加一次）；`ArticleMapper#selectForUpdate` 行锁；PUT 改为 api-spec §2.3 的顺序（404 → 400 格式 → 409 状态 → 400 内容 → 409 版本）；`@RequestBody(required = false)` + 判空；批量删除的 `null` 条目改为整体 400；`common/dto` 三件套归位。合并前追加修复：`ArticleQueryMapper.xml` 的 `media_usage AS usage` 加反引号（`usage` 是 MySQL 8 保留字，选媒体一步会 500）。
@@ -169,7 +170,8 @@
 1. **M4 真实环境启动验证**（阻塞评分点「应用可启动」）：起 MySQL + Tomcat 10.1 → Flyway 到 v11 → 登录 → 公开页 → 写接口 → 查 `sys_operation_log` 确认透传。建议沿用 team-division §2.4.1 的隔离实例做法。
 2. **G 的到期发布**：提交 / 撤回 / 改期已由 #29 落地，`task/ScheduledPublishGateway` 仍是空壳；`ReviewArticleGatewayAdapter` 与 `ArticleStateMachine` 的职责边界要在 M4 验证时一并确认
 3. **C 接入 TAX-03**：`TaxonomyService#lockAndValidateForArticleSave`（`FOR SHARE`）目前无调用方，保存路径仍走无锁的 `ArticleTaxonomyGateway`
-4. **B 的三处口径**：`config/WebMvcConfig#multipartResolver`（#20 带入，`config/` 归 B）、`ArticleScopeBinder` 调 `PermissionService` 是否算 AGENTS §5 第 11 条的例外（#24 评审 S3）、#34/#35 操作人停用或降级自己时未返回 `40909`（api-spec §5.7/§5.8 要求，见评审报告）
+4. **B 的三处口径**：`config/WebMvcConfig#multipartResolver`（#20 带入，`config/` 归 B）、`ArticleScopeBinder` 调 `PermissionService` 是否算 AGENTS §5 第 11 条的例外（#24 评审 S3）、`config/FlywayConfig` 的 `baselineOnMigrate(true)` 与 `baselineVersion("11")`（G 带入，会让已有表的库跳过 V1～V11；用空库启动前必须确认）
+4b. **B + G 的 `UserService` 口径**：`UserManagementService` 直接注入 B 的 `UserMapper` 写 `user`，与 `module-boundaries.md` §3 第 1 条和 `system/package-info.java` 自己的说法都不一致；要么补 B 的 `UserService`，要么改文档。
 5. **公开接口 #30 / #31 / #32 与前端联调**：已在主干；前端开发默认已去 mock，但字段级对账要等真实后端起来（`contract.test.js` 只对路径）
 6. 补 `doc/context/ui-context.md`、`code-standards.md`、`ai-workflow-rules.md`（CLAUDE.md 清单里仍指向它们，且路径过时）—— 这 3 个文件在 `doc/context/` 下确实不存在
 7. 测试补齐（M5，暂缓）：越权用例、Testcontainers、源码扫描；契约检查目前只覆盖「路由存在性与方法」，字段级对账仍靠人工
