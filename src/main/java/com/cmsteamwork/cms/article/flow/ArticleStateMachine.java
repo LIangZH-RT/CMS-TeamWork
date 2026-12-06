@@ -105,8 +105,11 @@ public class ArticleStateMachine {
     /**
      * #12 撤回（SRS §5.2 路径 4：SCHEDULED → DRAFT，清空预定时间）。
      *
-     * <p>预定发布时间尚未到达才能撤回——到达之后文章自动发布（E 的定时任务），
-     * 撤回与自动发布冲突。校验在锁内完成，避免与到期发布竞态。
+     * <p>撤回<b>不</b>要求预定时间尚未到达：SRS BR-PUB-009 与 FR-SUBMIT-002 ④ 明确
+     * 「预定时间已到达但尚未实际发布的文章也可以撤回」。与到期发布任务的竞态由两件事兜住——
+     * 锁内重读的状态仍是 SCHEDULED，以及 {@code transitionStatus} 的
+     * {@code status = 'SCHEDULED'} 条件；发布已成功则状态已变，这里得到 409。
+     * 曾经加过「预定时间未到达」的前置校验，那是把并发保护误写成了业务规则。
      *
      * @param articleId 文章 ID
      * @param actorId   当前操作人（必须是文章作者）
@@ -116,7 +119,6 @@ public class ArticleStateMachine {
         ArticleRow article = lockOwnedArticle(articleId, actorId);
 
         requireStatus(article.getStatus(), ArticleStatus.SCHEDULED.code());
-        requireScheduledNotYetReached(article);
 
         boolean applied = articleRepository.transitionStatus(
                 articleId, ArticleStatus.SCHEDULED, ArticleStatus.DRAFT,
@@ -144,6 +146,7 @@ public class ArticleStateMachine {
         LocalDateTime oldTime = article.getScheduledPublishTime();
 
         requireStatus(article.getStatus(), ArticleStatus.SCHEDULED.code());
+        requireScheduledNotYetReached(article);
         requireFuture(newTime, "预定发布时间必须晚于当前时间");
 
         boolean applied = articleRepository.transitionStatus(
@@ -214,11 +217,11 @@ public class ArticleStateMachine {
     }
 
     /** 预定时间还没到才能撤回——到达后文章自动发布（E 的定时任务），与撤回冲突。 */
+    /** 改期专用：原预定时间已到达（但尚未发布）→ {@code 409 SCHEDULE_ALREADY_DUE}（api-spec §6.8、BR-PUB-008）。 */
     private void requireScheduledNotYetReached(ArticleRow article) {
         LocalDateTime scheduled = article.getScheduledPublishTime();
         if (scheduled == null || !scheduled.isAfter(LocalDateTime.now(clock))) {
-            throw new ApiException(ErrorCode.STATE_CONFLICT,
-                    "预定发布时间已到达或文章不在待发布状态，无法撤回");
+            throw new ApiException(ErrorCode.SCHEDULE_ALREADY_DUE);
         }
     }
 

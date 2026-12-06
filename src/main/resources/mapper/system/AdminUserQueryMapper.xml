@@ -67,11 +67,12 @@
            AND u.id != #{excludeId}
     </select>
 
-    <!-- 某编辑名下的文章数量（按 author_id 统计未逻辑删除的）。提升为管理员前检查 BR-ROLE-003。 -->
+    <!-- 某编辑名下的文章数量。提升为管理员前检查 BR-ROLE-005（api-spec §4.6 第 20 条）。
+         必须包含已逻辑删除的文章：SRS BR-DEL-002 与 X-DEL-01 把 BR-ROLE-005 的作者判定
+         列为全库唯一的「要算已删除」例外，否则删光文章的编辑就能被提升为管理员。 -->
     <select id="countArticlesByAuthor" resultType="int">
         SELECT COUNT(*)
           FROM article
          WHERE author_id = #{authorId}
-           AND deleted = 0
     </select>
 </mapper>

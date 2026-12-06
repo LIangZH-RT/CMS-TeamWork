@@ -105,6 +105,21 @@ class PublicArticleQueryTest {
     }
 
     @Test
+    @DisplayName("category_id=0 / tag_ids 含 0 且非空 → 400（api-spec §11.1 实现口径）")
+    void nonPositiveIdsAreRejectedInsteadOfReturningEmptyList() {
+        // 不校验会返回 200 空列表，而契约 mock 的 ID_RE 返回 400：
+        // M4 去 mock 后同一请求在两只实现上给出不同结果，页面却不报错。
+        assertThrows(ApiException.class,
+                () -> PublicArticleQuery.of(0L, null, null, null, null, null, null));
+        assertThrows(ApiException.class,
+                () -> PublicArticleQuery.of(null, List.of(0L), null, null, null, null, null));
+        assertThrows(ApiException.class,
+                () -> PublicArticleQuery.of(null, List.of(-1L), null, null, null, null, null));
+        // 空值仍是「未传」，不能被上面这条误伤
+        assertEquals(1L, PublicArticleQuery.of(1L, null, null, null, null, null, null).getCategoryId());
+    }
+
+    @Test
     @DisplayName("公开查询参数里没有可以改变可见性的入口")
     void visibilityParametersDoNotExist() {
         // INV-10 在类型层面：PublicArticleQuery 的公开接口只接受这些，没有 status / author_id。

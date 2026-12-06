@@ -64,11 +64,20 @@ public final class PublicArticleQuery {
             throw new ApiException(ErrorCode.PARAM_INVALID);
         }
 
+        // api-spec §11.1 实现口径（v0.3）：空值按「未传」，但「非空且格式非法」（`category_id=0`）是 400。
+        // 不校验就会返回 200 空列表，与契约 mock 的 ID_RE 判定不一致——M4 去 mock 时同一请求两侧两种结果。
+        if (categoryId != null && categoryId <= 0) {
+            throw new ApiException(ErrorCode.PARAM_INVALID);
+        }
+
         List<Long> resolvedTags = null;
         if (tagIds != null && !tagIds.isEmpty()) {
             // 交集语义下重复标签没有意义，还会让 COUNT(DISTINCT) 的比较基数出错（api-spec §11.1）。
             // null 来自 `tag_ids=` 这类空值（Spring 把空串转成 null），按「未传」处理，与契约 mock 一致。
             List<Long> cleaned = tagIds.stream().filter(java.util.Objects::nonNull).toList();
+            if (cleaned.stream().anyMatch(id -> id <= 0)) {
+                throw new ApiException(ErrorCode.PARAM_INVALID);
+            }
             if (!cleaned.isEmpty()) {
                 resolvedTags = new ArrayList<>(new LinkedHashSet<>(cleaned));
             }
