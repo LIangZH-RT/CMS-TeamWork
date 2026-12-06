@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  #44 系统操作日志只读（表所有者 H；只有 SELECT，不写不改不删，BR-OPLOG-005）。
+  operator_id 可空：匿名（登录失败、注册）为 NULL，因此必须 LEFT JOIN。
+  ORDER BY 的片段来自 OperationLogFilter 的白名单常量，不是客户端原样输入（BR-SEARCH-007）。
+-->
+<mapper namespace="com.cmsteamwork.cms.system.mapper.OperationLogQueryMapper">
+
+    <select id="selectPage" resultType="com.cmsteamwork.cms.system.query.OperationLogRow">
+        SELECT l.id,
+               l.operator_id  AS operator_id,
+               u.username     AS operator_username,
+               l.module       AS module,
+               l.operation    AS operation,
+               l.target_type  AS target_type,
+               l.target_id    AS target_id,
+               l.http_method  AS http_method,
+               l.request_uri  AS request_uri,
+               l.client_ip    AS client_ip,
+               l.success      AS success,
+               l.error_code   AS error_code,
+               l.duration_ms  AS duration_ms,
+               l.created_at   AS created_at
+        FROM sys_operation_log l
+        LEFT JOIN `user` u ON u.id = l.operator_id
+        <where>
+            <if test="filter.operatorId != null">
+                AND l.operator_id = #{filter.operatorId}
+            </if>
+            <if test="filter.moduleCode != null">
+                AND l.module = #{filter.moduleCode}
+            </if>
+            <if test="filter.success != null">
+                AND l.success = #{filter.success}
+            </if>
+            <if test="filter.from != null">
+                AND l.created_at &gt;= #{filter.from}
+            </if>
+            <if test="filter.to != null">
+                AND l.created_at &lt; #{filter.to}
+            </if>
+        </where>
+        ORDER BY ${filter.orderBy}
+    </select>
+
+</mapper>

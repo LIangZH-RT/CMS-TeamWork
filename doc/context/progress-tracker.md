@@ -8,9 +8,11 @@
 
 ## Current Phase
 
-**后端主干已成型（2026-12-04）：#25 / #20 / #24 / #21 / #26 合入 `main`。** 文章 CRUD、审核流、媒体、分类标签与归属 scope、认证与权限切面都在主干上，`mvn -o test` 5 条通过（2 条契约检查 + 3 条归属拦截器）。尚未合入的两块：H 的 `@OperationLog` 与 `common/` 正式版、G 的完整状态机。
+**M4 主干整合完成（2026-12-06）：#31 / #29 / #30 依次合入 `main`。** H 的 `common/` 与 `@OperationLog`、G 的流程状态机与用户/角色管理、A 的公开读 #30/#31/#32 都在主干上；`mvn -o test` 32 项通过，`web` vitest 108 项、eslint、`vite build` 通过。**未做真实后端联调**：本机 MySQL 服务停止、无 Tomcat 10.1，启动验证留待 M4 收尾。
 
-`src/` 不再是空骨架；`web/` 仍跑在契约 mock 上，尚未对接真实后端。分工见 `doc/context/team-division.md`。
+`src/` 44 个接口已全部有实现；`web/` 开发默认已切到真实后端（`VITE_USE_MOCK=false`），契约 mock 保留为 `npm run dev:mock` 的演示路径。分工见 `doc/context/team-division.md`。
+
+**M4 合并顺序与冲突**（依赖决定，与 2026-12-04 那次同理）：#31 先（`@OperationLog`、`common/aop`、`audit/` 正式版是所有写接口补注解的前提）→ #29 → #30。唯一文件级冲突在 `audit/AuditRecord.java` 与 `audit/AuditWriter.java`：G 分支上那两份是 H 合入前 D 的替身，HEAD 侧是 H 的正式版且为逻辑超集（多 `actorType`、`relatedApprovalId`、`autoPublish` 与 AUD-06/07）。按模块所有者取 HEAD，G 的 `submit` / `withdraw` / `reschedule` 三个工厂签名一致，`ArticleStateMachine` 三处调用未改；`AuditTrailAdapter` 构造参数按 13 参 signature 调整。
 
 **2026-09-29 方向调整：`CMS-SRS.md` 转为主文档。** 此前的方向是绕的——SRS 抬头写"导出版本、请勿直接修改，内容的唯一事实来源为 `doc/context/project-overview.md`"，而 project-overview 又反过来写"发生表述冲突时以 SRS 为准"。两头互相指认，谁也定不了谁是源。
 
@@ -21,6 +23,16 @@
 按 `doc/context/team-division.md` 进入后端 M0：B 先合入 M0 最小骨架（WAR 在 Tomcat 10.1 启动、`DataSource` 连通、Flyway Bean 迁移、`GET /api/health`，architecture §2.10），之后其他人并行开工，登录与 CSRF 拦截器、两个切面和归属 scope（F）放到 M1；H 写 `common/`（含 Jackson、校验器与 404 映射）、各表所有者按 `doc/db/schema.md` 写 V1～V11。本阶段不安排测试。v2.6 新增章节由 A 用自己的话改写定稿（`doc/ai-log/README.md`）。
 
 ## Completed
+
+**2026-12-06 三个 PR 合并 + A 收尾（#31 / #29 / #30）** —— 合并顺序见 Current Phase；冲突只在 `audit/AuditRecord.java`、`audit/AuditWriter.java` 两处，按模块所有者取 H 版。
+- **#31 H（common / 留痕 / 操作日志）**：`common/aop` 的 `@OperationLog` + `@Order(1)` 切面 + `@Async` + `REQUIRES_NEW` 写入；`AuditWriter` 补齐 AUD-01～08 与 `actorType`、`relatedApprovalId`、`autoPublish`；`#19` 留痕查询与 `LatestTrailQuery`（窗口函数取最近驳回 / 下架）；`SortParser`、`TimeParam`；`system/` 的 #44 操作日志查询。
+- **#29 G（流程状态机 + 用户/角色管理）**：`article/flow/ArticleStateMachine` 承载提交 / 撤回 / 改期；`system/` 的 #33～#37（用户列表、启停、分配角色、角色与权限点只读）。
+- **#30 A（公开读）**：`publicapi/` 的 #30 列表（`with_facets`、`q`、排序白名单、标签交集）与 #31 详情；#32 复用 C 的 `ArticleFilter`。树下发只含启用分类。
+- **A 收尾（2026-12-06）**：
+  - **操作日志覆盖全部写接口**：不再只补 7 处 `TODO(H)`，按 BR-OPLOG-001 一次补齐 AUTH 2、ARTICLE 7、REVIEW 5、MEDIA 1、TAX 8（F 的包）、USER 2（G 的包）。批量接口不填 `targetId`；成功时目标 id 用 SpEL 从返回值取。操作码最长 22，未超 `VARCHAR(24)`。
+  - **前端去 mock**：`.env.development` 改 `VITE_USE_MOCK=false`，契约 mock 保留为 `npm run dev:mock`。新增 `web/src/api/contract.test.js`：把 `src/api/*.js` 的请求路径与 `openapi.yaml` 的 `paths` 对账（已做反向验证：改一条契约路径即失败）。这是去 mock 唯一能自动化的部分——字段级对账仍需真实后端。
+  - **评审报告** `doc/report/评审报告-M4整合.md`：合并过程、遗留风险、评分表逐项对照。
+  - **两轴代码评审后的七处修复**（各自独立提交）：媒体上传 `targetId` 的 SpEL 属性访问；#34/#35 拒绝自操作 40909；#12 撤回删掉「预定时间未到达」的错误前置；#13 改期补 `40902`；`countArticlesByAuthor` 去掉 `deleted = 0`（BR-ROLE-005 是全库唯一要算已删文章的例外）；#30 非正整数 ID 返回 400；#2 注册补 `@OperationLog`（BR-OPLOG-001 的「新增」）。
 
 **2026-12-04 四个评审 PR 合并（#25 / #20 / #24 / #21 + 收尾 #26）** —— 合并顺序由依赖决定：#25 最先（`common/dto` 与 `ArticleRepository` 是 #21 适配层的前提），#20 / #24 与之无文件级冲突，#21 最后。
 - **#25 文章模块**（原 #22 的评审项）：`@Version` 落地（XML 里的 `version = version + 1` 保留，两条路径各自只加一次）；`ArticleMapper#selectForUpdate` 行锁；PUT 改为 api-spec §2.3 的顺序（404 → 400 格式 → 409 状态 → 400 内容 → 409 版本）；`@RequestBody(required = false)` + 判空；批量删除的 `null` 条目改为整体 400；`common/dto` 三件套归位。合并前追加修复：`ArticleQueryMapper.xml` 的 `media_usage AS usage` 加反引号（`usage` 是 MySQL 8 保留字，选媒体一步会 500）。
@@ -115,7 +127,9 @@
 
 ## In Progress
 
-**PR #8（SRS v2.6 与 16 表设计）待审核合并**。
+**M4 收尾：真实环境启动验证尚未做（2026-12-06）。** `mvn -o test` 与 `web` 的 vitest / eslint / `vite build` 都通过，但三者都不启动容器、不连库。整条链路（Tomcat 10.1 起 WAR → Flyway 跑到 v11 → 登录 → 公开页 → 写接口 → 操作日志落库）仍未有**一次**真实执行的记录。本机 `LIANG-MySQL` 为 STOPPED、无 Tomcat 10.1；team-division §2.4.1 记录过用临时实例（MySQL 3307 + Tomcat 18081）验证迁移的先例，同样做法可用于 M4 收尾。**2026-12-06 用户明确本次先不部署不测试，留待之后。**
+
+**A 待办（v2.6）**：亲自改写 SRS v2.6 新增章节并填写 `doc/ai-log/A/00-前期文档与前端说明.md`；跟老师确认技术栈名称（D12）。两项都是**只能本人做**的提交物，AI 不代写。
 
 **接口草案待团队确认**：`api-spec.md` §16 共 17 个问题，1、2、3、4、7、9、11、12、14 已决，其余维持暂定处理（#17 是 v2.6 新增：AOP 权限闸后格式 400 先于 404）。
 
@@ -144,13 +158,21 @@
 
 **已知局限**：契约检查只覆盖「路由存在性与方法」，不覆盖字段级契约（`required` 列表）。`download_url`/`linked` 那类字段缺失目前仍靠人工。字段级对账需要反射 DTO，留到 M5 接口测试。
 
+**2026-12-05 公开读接口 #30 / #31 / #32（分支 `feat/be-publicapi-read`，待审）** —— 桌面计划文档「#31 完整实现 / #30 完整实现 / #32 计数」的落地：
+- **先补契约**：v0.3 的树形 `facets.categories`（§4.7.1 `CategoryNode`）此前只在 `feat/be-publicapi` 分支上、从未合入 `main`；本分支先按同一份内容提交 docs 与前端两个提交，再写后端，避免「后端返树形、`main` 前端按扁平读」的漂移。
+- **#30 / #31**：`PublicArticleQuery` 只解析不改变可见性的参数（签名里没有 `status`/`author_id`，是 INV-10 的类型落点）；SQL 里刻意不写 `status = 'PUBLISHED'`，由 F 的 `ArticleScopeBinder`(PUBLIC) + `ArticleOwnershipInterceptor` 追加；`q` 先转义再拼 `%…%`；标签交集 `COUNT(DISTINCT)`；`facets` 树形、只含启用分类、父停用整枝不出现。
+- **#32**：复用 C 的 `ArticleQueryService.countByStatus` + `ArticleFilter`，不另写 SQL（X-ISO-03 的「同一结果集」靠同一份条件对象保证）。
+- **约定补充（api-spec §11.1、§16-#18）**：空值查询参数按「未传」处理（与契约 mock 一致）；「仅子分类被引用的一级分类是否作为容器出现在导航里」暂定「出现」，待 D / F 复核 `taxonomy/` 时确认。
+- **验证**：`mvn -o test` 31 项通过（新增 5 个测试类：参数解析、分类树、XML 可解析、PUBLIC scope 拦截器覆盖、计数一致性）；`web` vitest 106 项、eslint、`vite build` 通过。**未做真实后端联调**：本机 `LIANG-MySQL` 服务为 STOPPED、没有 Tomcat 10.1，故 PR 只附编译与单测记录。
+
 ## Next Up
 
-1. **G 的完整状态机**：提交 / 撤回 / 改期 / 到期发布四条迁移尚未实现，`task/ScheduledPublishGateway` 仍是空壳；合入后把 `article/flow/ReviewArticleGatewayAdapter` 并入 `ArticleStateMachine`（`article/flow/` 归 G）
-2. **H 的 `@OperationLog` 与 `common/` 正式版**：7 处 `TODO(H)` 待补；另需 H 书面 ack `audit/` 的恢复实现与 `AuditTrailAdapter`
+1. **M4 真实环境启动验证**（阻塞评分点「应用可启动」）：起 MySQL + Tomcat 10.1 → Flyway 到 v11 → 登录 → 公开页 → 写接口 → 查 `sys_operation_log` 确认透传。建议沿用 team-division §2.4.1 的隔离实例做法。
+2. **G 的到期发布**：提交 / 撤回 / 改期已由 #29 落地，`task/ScheduledPublishGateway` 仍是空壳；`ReviewArticleGatewayAdapter` 与 `ArticleStateMachine` 的职责边界要在 M4 验证时一并确认
 3. **C 接入 TAX-03**：`TaxonomyService#lockAndValidateForArticleSave`（`FOR SHARE`）目前无调用方，保存路径仍走无锁的 `ArticleTaxonomyGateway`
-4. **B 的两处口径**：`config/WebMvcConfig#multipartResolver`（#20 带入，`config/` 归 B）、`ArticleScopeBinder` 调 `PermissionService` 是否算 AGENTS §5 第 11 条的例外（#24 评审 S3）
-5. **公开接口 #30 / #31 / #32 与前端联调**：`publicapi/` 仍是空包，前台目前只跑契约 mock
+4. **B 的三处口径**：`config/WebMvcConfig#multipartResolver`（#20 带入，`config/` 归 B）、`ArticleScopeBinder` 调 `PermissionService` 是否算 AGENTS §5 第 11 条的例外（#24 评审 S3）、`config/FlywayConfig` 的 `baselineOnMigrate(true)` 与 `baselineVersion("11")`（G 带入，会让已有表的库跳过 V1～V11；用空库启动前必须确认）
+4b. **B + G 的 `UserService` 口径**：`UserManagementService` 直接注入 B 的 `UserMapper` 写 `user`，与 `module-boundaries.md` §3 第 1 条和 `system/package-info.java` 自己的说法都不一致；要么补 B 的 `UserService`，要么改文档。
+5. **公开接口 #30 / #31 / #32 与前端联调**：已在主干；前端开发默认已去 mock，但字段级对账要等真实后端起来（`contract.test.js` 只对路径）
 6. 补 `doc/context/ui-context.md`、`code-standards.md`、`ai-workflow-rules.md`（CLAUDE.md 清单里仍指向它们，且路径过时）—— 这 3 个文件在 `doc/context/` 下确实不存在
 7. 测试补齐（M5，暂缓）：越权用例、Testcontainers、源码扫描；契约检查目前只覆盖「路由存在性与方法」，字段级对账仍靠人工
 8. 非功能需求（性能、并发、可用性、日志监控、定时扫描间隔与失败重试）—— 部分已在 SRS／architecture，仍可补独立小节

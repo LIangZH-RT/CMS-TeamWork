@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  #19 文章留痕只读（表所有者 H；本文件只有 SELECT，不写不改不删，INV-04）。
+  时间列是 created_at（服务端操作时间，UTC），对外字段名是 operated_at；
+  驳回类别列是 reject_category_code，对外字段名是 reject_category。
+-->
+<mapper namespace="com.cmsteamwork.cms.audit.mapper.AuditLogQueryMapper">
+
+    <!--
+      可见性判定：这条 SELECT 读 article，F 的 ArticleOwnershipInterceptor 会按当前 scope
+      追加 author_id / status 条件。编辑访问他人文章与文章不存在得到同一结果（null → 404）。
+      逻辑删除的草稿视为不存在，因此必须自己写 deleted = 0（手写 SQL 不经过 @TableLogic）。
+    -->
+    <select id="selectVisibleArticleId" resultType="java.lang.Long">
+        SELECT a.id
+        FROM article a
+        WHERE a.id = #{articleId}
+          AND a.deleted = 0
+    </select>
+
+    <select id="selectByArticle" resultType="com.cmsteamwork.cms.audit.query.AuditLogRow">
+        SELECT l.id,
+               l.article_id            AS article_id,
+               l.action                AS action,
+               l.actor_type            AS actor_type,
+               l.actor_id              AS actor_id,
+               u.username              AS actor_username,
+               l.created_at            AS operated_at,
+               l.reason                AS reason,
+               l.reject_category_code  AS reject_category,
+               rs.version_code         AS review_standard_version,
+               l.published_at          AS published_at,
+               l.schedule_from         AS schedule_from,
+               l.schedule_to           AS schedule_to,
+               l.related_approval_id   AS related_approval_id,
+               l.related_submission_id AS related_submission_id
+        FROM audit_log l
+        LEFT JOIN `user` u ON u.id = l.actor_id
+        LEFT JOIN review_standard rs ON rs.id = l.review_standard_id
+        WHERE l.article_id = #{articleId}
+        ORDER BY l.created_at ASC, l.id ASC
+    </select>
+
+</mapper>

@@ -13,6 +13,7 @@ import com.cmsteamwork.cms.article.review.dto.ReviewQueueItem;
 import com.cmsteamwork.cms.article.review.dto.ReviewStandardView;
 import com.cmsteamwork.cms.article.review.dto.UnpublishRequest;
 import com.cmsteamwork.cms.common.ApiResponse;
+import com.cmsteamwork.cms.common.aop.OperationLog;
 import com.cmsteamwork.cms.security.RequiresPermission;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -41,8 +42,9 @@ import java.util.List;
  *
  * <p>写接口都是 {@code POST}，由 {@code CsrfInterceptor} 校验 {@code X-XSRF-TOKEN}（api-spec §2.2）。
  *
- * <p><b>TODO(H)</b>：按 architecture.md §5.7 与 api-spec §17，#16～#18、#40、#41 这五个写接口
- * 要加 {@code @OperationLog}（module = {@code REVIEW}）。该注解由 H 定义，等 H 的 PR 合并后在这里补上；
+ * <p>操作日志（architecture.md §5.7、BR-OPLOG-001）：#16～#18、#40、#41 这五个写接口标了
+ * {@link OperationLog}，模块 {@code REVIEW}。批量接口（#40/#41）不填 {@code targetId}
+ * （schema §6.3：批量操作的 {@code target_id} 为空），逐条结果在响应里。
  * 业务留痕（{@code audit_log}）与操作日志是两套记录，不能互相替代（决策 D8）。
  */
 @RestController
@@ -97,6 +99,8 @@ public class ReviewController {
      */
     @PostMapping("/api/articles/{id}/approve")
     @RequiresPermission("review:approve")
+    @OperationLog(module = "REVIEW", operation = "REVIEW_APPROVE",
+            targetType = "ARTICLE", targetId = "#id")
     public ApiResponse<ReviewDecisionView> approve(@PathVariable("id") long id,
                                                    @RequestBody(required = false) ApproveRequest request) {
         return ApiResponse.ok(reviewActionService.approve(id, request == null ? null : request.submissionId()));
@@ -105,6 +109,8 @@ public class ReviewController {
     /** #17 驳回（api-spec §7.4）：类别与意见都必填，失败时状态与留痕都不变。 */
     @PostMapping("/api/articles/{id}/reject")
     @RequiresPermission("review:reject")
+    @OperationLog(module = "REVIEW", operation = "REVIEW_REJECT",
+            targetType = "ARTICLE", targetId = "#id")
     public ApiResponse<ArticleStatusView> reject(@PathVariable("id") long id,
                                                  @RequestBody(required = false) RejectRequest request) {
         return ApiResponse.ok(reviewActionService.reject(id,
@@ -116,6 +122,8 @@ public class ReviewController {
     /** #18 下架（api-spec §7.5）：只有已发布可以下架，原因必填。 */
     @PostMapping("/api/articles/{id}/unpublish")
     @RequiresPermission("review:unpublish")
+    @OperationLog(module = "REVIEW", operation = "REVIEW_UNPUBLISH",
+            targetType = "ARTICLE", targetId = "#id")
     public ApiResponse<ArticleStatusView> unpublish(@PathVariable("id") long id,
                                                     @RequestBody(required = false) UnpublishRequest request) {
         return ApiResponse.ok(reviewActionService.unpublish(id, request == null ? null : request.reason()));
@@ -124,6 +132,7 @@ public class ReviewController {
     /** #40 批量审核通过（api-spec §7.6）：逐条独立事务，整体始终 200。 */
     @PostMapping("/api/reviews/batch-approve")
     @RequiresPermission("review:approve")
+    @OperationLog(module = "REVIEW", operation = "REVIEW_BATCH_APPROVE", targetType = "ARTICLE")
     public ApiResponse<BatchResult> batchApprove(@RequestBody(required = false) BatchApproveRequest request) {
         return ApiResponse.ok(batchReviewService.batchApprove(request));
     }
@@ -131,6 +140,7 @@ public class ReviewController {
     /** #41 批量下架（api-spec §7.7）：共用原因，逐条独立事务。 */
     @PostMapping("/api/reviews/batch-unpublish")
     @RequiresPermission("review:unpublish")
+    @OperationLog(module = "REVIEW", operation = "REVIEW_BATCH_UNPUBLISH", targetType = "ARTICLE")
     public ApiResponse<BatchResult> batchUnpublish(@RequestBody(required = false) BatchUnpublishRequest request) {
         return ApiResponse.ok(batchReviewService.batchUnpublish(request));
     }

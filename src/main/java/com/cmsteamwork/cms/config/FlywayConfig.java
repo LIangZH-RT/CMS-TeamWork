@@ -32,7 +32,11 @@ public class FlywayConfig {
                 .defaultSchema(schema)
                 .locations("classpath:db/migration")
                 .validateMigrationNaming(true)
-                .baselineOnMigrate(false)
+                // V1~V11 已手工执行（2026-12-04），baseline 到 11 让 Flyway 跳过它们；
+                // 后续新增迁移从 V12 开始正常跑。新环境首次启动时，baseline 也能让 Flyway
+                // 在表已存在的情况下正常创建 schema_history（而不是报校验失败）。
+                .baselineOnMigrate(true)
+                .baselineVersion("11")
                 .load();
     }
 }

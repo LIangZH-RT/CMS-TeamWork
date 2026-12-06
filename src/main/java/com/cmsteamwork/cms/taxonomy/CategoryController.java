@@ -1,6 +1,7 @@
 package com.cmsteamwork.cms.taxonomy;
 
 import com.cmsteamwork.cms.common.ApiResponse;
+import com.cmsteamwork.cms.common.aop.OperationLog;
 import com.cmsteamwork.cms.common.enums.CategoryStatus;
 import com.cmsteamwork.cms.security.RequiresPermission;
 import com.cmsteamwork.cms.taxonomy.dto.CategoryCreateRequest;
@@ -30,6 +31,9 @@ import java.util.List;
  *
  * <p>{@code PUT /api/categories/sort} 与 {@code PUT /api/categories/{id}} 的路径
  * 在 Spring MVC 里按「字面量优先于变量」匹配，不会把 {@code sort} 当成 id。
+ *
+ * <p>操作日志（architecture.md §5.7、BR-OPLOG-001）：五个写接口标了 {@link OperationLog}，
+ * 模块 {@code TAX}。批量排序（#39）不填 {@code targetId}（schema §6.3：批量操作 {@code target_id} 为空）。
  */
 @RestController
 @RequestMapping("/api/categories")
@@ -53,6 +57,8 @@ public class CategoryController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @RequiresPermission("category:create")
+    @OperationLog(module = "TAX", operation = "CATEGORY_CREATE",
+            targetType = "CATEGORY", targetId = "#result?.data()?.id()")
     public ApiResponse<CategoryView> create(@RequestBody CategoryCreateRequest request) {
         return ApiResponse.ok(taxonomyService.createCategory(request));
     }
@@ -65,6 +71,7 @@ public class CategoryController {
      */
     @PutMapping("/sort")
     @RequiresPermission("category:update")
+    @OperationLog(module = "TAX", operation = "CATEGORY_SORT", targetType = "CATEGORY")
     public ApiResponse<List<CategoryView>> sort(@RequestBody CategorySortRequest request) {
         return ApiResponse.ok(taxonomyService.sortCategories(request));
     }
@@ -72,6 +79,8 @@ public class CategoryController {
     /** #22 修改名称与父分类。 */
     @PutMapping("/{id}")
     @RequiresPermission("category:update")
+    @OperationLog(module = "TAX", operation = "CATEGORY_UPDATE",
+            targetType = "CATEGORY", targetId = "#id")
     public ApiResponse<CategoryView> update(@PathVariable("id") long id,
                                             @RequestBody CategoryUpdateRequest request) {
         return ApiResponse.ok(taxonomyService.updateCategory(id, request));
@@ -80,6 +89,8 @@ public class CategoryController {
     /** #38 启停分类。 */
     @PutMapping("/{id}/status")
     @RequiresPermission("category:update")
+    @OperationLog(module = "TAX", operation = "CATEGORY_STATUS",
+            targetType = "CATEGORY", targetId = "#id")
     public ApiResponse<CategoryView> updateStatus(@PathVariable("id") long id,
                                                   @RequestBody com.cmsteamwork.cms.taxonomy.dto.CategoryStatusRequest request) {
         return ApiResponse.ok(taxonomyService.updateCategoryStatus(id, request.status()));
@@ -88,6 +99,8 @@ public class CategoryController {
     /** #23 删除分类（逻辑删除）。 */
     @DeleteMapping("/{id}")
     @RequiresPermission("category:delete")
+    @OperationLog(module = "TAX", operation = "CATEGORY_DELETE",
+            targetType = "CATEGORY", targetId = "#id")
     public ApiResponse<Void> delete(@PathVariable("id") long id) {
         taxonomyService.deleteCategory(id);
         return ApiResponse.ok();

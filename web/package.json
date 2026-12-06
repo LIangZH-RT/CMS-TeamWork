@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:mock": "vite --mode mock",
     "build": "vite build",
     "preview": "vite preview --port 4173 --strictPort",
     "preview:mock": "vite build --mode mock && vite preview --mode mock --port 4173 --strictPort",
