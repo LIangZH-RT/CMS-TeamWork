@@ -7,6 +7,7 @@ import com.cmsteamwork.cms.security.ArticleScopeBinder;
 import com.cmsteamwork.cms.security.AuthzWhitelist;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.format.FormatterRegistry;
 import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.validation.Validator;
@@ -82,6 +83,18 @@ public class WebMvcConfig implements WebMvcConfigurer {
     public void extendMessageConverters(List<HttpMessageConverter<?>> converters) {
         converters.removeIf(MappingJackson2HttpMessageConverter.class::isInstance);
         converters.add(0, new MappingJackson2HttpMessageConverter(objectMapper));
+    }
+
+    /**
+     * 查询参数绑定：{@code List<String>} 类型的单个参数值不按逗号拆分。
+     *
+     * <p>默认转换器会把 {@code ?sort=updated_at,desc} 拆成两项，而契约里逗号是排序值的一部分
+     * （api-spec §4.1），拆开后一律 {@code 400 40018}。#6 / #30 / #44 的 {@code sort} 都受影响，
+     * 表现为列表整页加载失败。详见 {@link WholeValueStringListConverter}。
+     */
+    @Override
+    public void addFormatters(FormatterRegistry registry) {
+        registry.addConverter(WholeValueStringListConverter.INSTANCE);
     }
 
     /** Hibernate Validator 作为 MVC 校验器（{@code @Valid} 与 {@code @Validated} 共用）。 */
