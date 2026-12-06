@@ -144,13 +144,20 @@
 
 **已知局限**：契约检查只覆盖「路由存在性与方法」，不覆盖字段级契约（`required` 列表）。`download_url`/`linked` 那类字段缺失目前仍靠人工。字段级对账需要反射 DTO，留到 M5 接口测试。
 
+**2026-12-05 公开读接口 #30 / #31 / #32（分支 `feat/be-publicapi-read`，待审）** —— 桌面计划文档「#31 完整实现 / #30 完整实现 / #32 计数」的落地：
+- **先补契约**：v0.3 的树形 `facets.categories`（§4.7.1 `CategoryNode`）此前只在 `feat/be-publicapi` 分支上、从未合入 `main`；本分支先按同一份内容提交 docs 与前端两个提交，再写后端，避免「后端返树形、`main` 前端按扁平读」的漂移。
+- **#30 / #31**：`PublicArticleQuery` 只解析不改变可见性的参数（签名里没有 `status`/`author_id`，是 INV-10 的类型落点）；SQL 里刻意不写 `status = 'PUBLISHED'`，由 F 的 `ArticleScopeBinder`(PUBLIC) + `ArticleOwnershipInterceptor` 追加；`q` 先转义再拼 `%…%`；标签交集 `COUNT(DISTINCT)`；`facets` 树形、只含启用分类、父停用整枝不出现。
+- **#32**：复用 C 的 `ArticleQueryService.countByStatus` + `ArticleFilter`，不另写 SQL（X-ISO-03 的「同一结果集」靠同一份条件对象保证）。
+- **约定补充（api-spec §11.1、§16-#18）**：空值查询参数按「未传」处理（与契约 mock 一致）；「仅子分类被引用的一级分类是否作为容器出现在导航里」暂定「出现」，待 D / F 复核 `taxonomy/` 时确认。
+- **验证**：`mvn -o test` 31 项通过（新增 5 个测试类：参数解析、分类树、XML 可解析、PUBLIC scope 拦截器覆盖、计数一致性）；`web` vitest 106 项、eslint、`vite build` 通过。**未做真实后端联调**：本机 `LIANG-MySQL` 服务为 STOPPED、没有 Tomcat 10.1，故 PR 只附编译与单测记录。
+
 ## Next Up
 
 1. **G 的完整状态机**：提交 / 撤回 / 改期 / 到期发布四条迁移尚未实现，`task/ScheduledPublishGateway` 仍是空壳；合入后把 `article/flow/ReviewArticleGatewayAdapter` 并入 `ArticleStateMachine`（`article/flow/` 归 G）
 2. **H 的 `@OperationLog` 与 `common/` 正式版**：7 处 `TODO(H)` 待补；另需 H 书面 ack `audit/` 的恢复实现与 `AuditTrailAdapter`
 3. **C 接入 TAX-03**：`TaxonomyService#lockAndValidateForArticleSave`（`FOR SHARE`）目前无调用方，保存路径仍走无锁的 `ArticleTaxonomyGateway`
 4. **B 的两处口径**：`config/WebMvcConfig#multipartResolver`（#20 带入，`config/` 归 B）、`ArticleScopeBinder` 调 `PermissionService` 是否算 AGENTS §5 第 11 条的例外（#24 评审 S3）
-5. **公开接口 #30 / #31 / #32 与前端联调**：`publicapi/` 仍是空包，前台目前只跑契约 mock
+5. **公开接口 #30 / #31 / #32 与前端联调**：#30/#31/#32 已在 `feat/be-publicapi-read` 分支实现（待 C 审、A 合并），`publicapi/` 不再是空包；真实后端联调仍缺可运行环境（本机 MySQL 服务停止、无 Tomcat 10.1），前台目前仍跑契约 mock
 6. 补 `doc/context/ui-context.md`、`code-standards.md`、`ai-workflow-rules.md`（CLAUDE.md 清单里仍指向它们，且路径过时）—— 这 3 个文件在 `doc/context/` 下确实不存在
 7. 测试补齐（M5，暂缓）：越权用例、Testcontainers、源码扫描；契约检查目前只覆盖「路由存在性与方法」，字段级对账仍靠人工
 8. 非功能需求（性能、并发、可用性、日志监控、定时扫描间隔与失败重试）—— 部分已在 SRS／architecture，仍可补独立小节

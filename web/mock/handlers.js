@@ -70,13 +70,38 @@ export function likeMatch(pattern, text) {
 }
 const escapeRe = (c) => c.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
 
-/** §4.14 PublicFacets：全部已发布文章当前引用的分类、标签，按 id 升序；与本次筛选、分页无关 */
+/**
+ * §4.14 PublicFacets：全部已发布文章当前引用的分类、标签，与本次筛选、分页无关。
+ * 分类为树形（§4.7.1 CategoryNode，只含 id/name/children）：只出现启用分类，
+ * 父分类停用时整枝不出现（BR-TAX-008）；一级按 sort_order、id 升序，children 同样排序。
+ *
+ * 一级分类的两种出现方式（api-spec §16-#18 暂定口径，与后端 `PublicCategoryTree` 一致）：
+ *   ① 自身被已发布文章引用；
+ *   ② 自身未被引用、但下面有被引用的子分类——否则文章卡片上的分类链接落到
+ *      /category/:id 时，父级不在导航里、也无处可回。这类节点点进去是空列表，属已知代价。
+ */
 export function publicFacets() {
   const rows = published()
-  const catIds = [...new Set(rows.map((a) => a.category_id))].sort((x, y) => x - y)
+  const used = new Set(rows.map((a) => a.category_id))
+  const enabled = (c) => c && c.status === 'ENABLED'
+  const byParent = (parentId) =>
+    categories
+      .filter((c) => c.parent_id === parentId && enabled(c) && used.has(c.id))
+      .sort((x, y) => x.sort_order - y.sort_order || x.id - y.id)
+      .map((c) => ({
+        id: c.id,
+        name: c.name,
+        // 最多两级（BR-TAX-006），子分类的 children 恒为 []
+        children: c.parent_id === null ? byParent(c.id) : [],
+      }))
+  const roots = categories
+    .filter((c) => c.parent_id === null && enabled(c))
+    .sort((x, y) => x.sort_order - y.sort_order || x.id - y.id)
+    .map((c) => ({ id: c.id, name: c.name, children: byParent(c.id) }))
+    .filter((c) => used.has(c.id) || c.children.length > 0)
   const tagIds = [...new Set(rows.flatMap((a) => a.tag_ids))].sort((x, y) => x - y)
   return {
-    categories: catIds.map((id) => ({ id, name: catById.get(id).name })),
+    categories: roots,
     tags: tagIds.map((id) => ({ id, name: tagById.get(id).name })),
   }
 }
@@ -107,7 +132,12 @@ export function listPublished(sp) {
 
   let rows = published()
   if (sortDir === 'asc') rows = rows.slice().sort((x, y) => Date.parse(x.published_at) - Date.parse(y.published_at) || x.id - y.id)
-  if (cat) rows = rows.filter((a) => a.category_id === Number(cat))
+  if (cat) {
+    // 一级分类筛选含其子分类（BR-SEARCH-008、api-spec §11.1）；两级结构，直接取直接子级
+    const id = Number(cat)
+    const ids = new Set([id, ...categories.filter((c) => c.parent_id === id).map((c) => c.id)])
+    rows = rows.filter((a) => ids.has(a.category_id))
+  }
   for (const t of new Set(tagIds.map(Number))) rows = rows.filter((a) => a.tag_ids.includes(t))
   if (q) {
     // 只匹配标题或摘要，不匹配正文（SRS §3.2 不做全文检索）

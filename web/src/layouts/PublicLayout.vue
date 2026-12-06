@@ -21,8 +21,14 @@ onMounted(() => {
 
 const shown = computed(() => taxonomy.categories.slice(0, NAV_MAX))
 const more = computed(() => taxonomy.categories.slice(NAV_MAX))
+// 分类树（§4.7.1）里的一级分类可能带子分类：顶栏按一级显示，悬停展开子分类
+const childrenOf = (c) => (Array.isArray(c?.children) ? c.children : [])
 const activeCat = computed(() => (route.name === 'blog-category' ? String(route.params.id) : null))
-const moreActive = computed(() => more.value.some((c) => String(c.id) === activeCat.value))
+const moreActive = computed(() => {
+  const id = activeCat.value
+  if (!id) return false
+  return more.value.some((c) => String(c.id) === id || childrenOf(c).some((k) => String(k.id) === id))
+})
 const goCategory = (id) => router.push({ name: 'blog-category', params: { id: String(id) } })
 </script>
 
@@ -38,7 +44,7 @@ const goCategory = (id) => router.push({ name: 'blog-category', params: { id: St
             :key="c.id"
             :to="{ name: 'blog-category', params: { id: String(c.id) } }"
             class="nav-link"
-            :class="{ on: activeCat === String(c.id) }"
+            :class="{ on: activeCat === String(c.id) || childrenOf(c).some((k) => String(k.id) === activeCat) }"
           >
             {{ c.name }}
           </router-link>
@@ -46,7 +52,15 @@ const goCategory = (id) => router.push({ name: 'blog-category', params: { id: St
             <button type="button" class="nav-link more" :class="{ on: moreActive }">更多 ▾</button>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item v-for="c in more" :key="c.id" :command="String(c.id)">{{ c.name }}</el-dropdown-item>
+                <template v-for="c in more" :key="c.id">
+                  <el-dropdown-item :command="String(c.id)">{{ c.name }}</el-dropdown-item>
+                  <el-dropdown-item
+                    v-for="k in childrenOf(c)"
+                    :key="k.id"
+                    :command="String(k.id)"
+                    class="child"
+                  >{{ c.name }} / {{ k.name }}</el-dropdown-item>
+                </template>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
