@@ -1,5 +1,6 @@
 package com.cmsteamwork.cms.system;
 
+import com.cmsteamwork.cms.auth.CurrentUserHolder;
 import com.cmsteamwork.cms.auth.entity.RoleEntity;
 import com.cmsteamwork.cms.auth.entity.User;
 import com.cmsteamwork.cms.auth.mapper.RoleMapper;
@@ -31,8 +32,10 @@ import java.util.Set;
  *   <li>排序字段：只允许 {@code created_at / username} 两个（防 SQL 注入）。</li>
  * </ul>
  *
- * <p>本类<b>不判权限</b>（切面判）、不判"能不能改自己"——让管理员可以停用自己做权限降级演练，
- * 但会因为最后一个管理员校验而失败（40909）。
+ * <p>本类<b>不判权限</b>（切面判）；但会拒绝<b>操作自己</b>（api-spec §5.7 / §5.8：
+ * {@code 409 LAST_ADMIN} 覆盖「操作自己」）。理由不是权限，而是可恢复性：管理员停用或降级自己后
+ * 无法再用本接口改回来，只能靠另一个管理员介入；把它挡在入口比事后解释简单。
+ * 与「至少保留一个启用管理员」合并后，单管理员系统里任何自伤路径都返回同一个 40909。
  */
 @Service
 public class UserManagementService {
@@ -102,6 +105,7 @@ public class UserManagementService {
         if (user == null) {
             throw new ApiException(ErrorCode.NOT_FOUND);
         }
+        requireNotSelf(userId);
 
         // 只校验「启用→停用」且目标是管理员的场景
         if (newStatus == AccountStatus.DISABLED) {
@@ -138,6 +142,7 @@ public class UserManagementService {
         if (user == null) {
             throw new ApiException(ErrorCode.NOT_FOUND);
         }
+        requireNotSelf(userId);
 
         RoleEntity targetRoleEntity = roleMapper.selectOne(
                 com.baomidou.mybatisplus.core.toolkit.Wrappers.<RoleEntity>lambdaQuery()
@@ -175,6 +180,20 @@ public class UserManagementService {
     // ============================================================================
     //  公共方法
     // ============================================================================
+
+    /**
+     * 拒绝操作自己（api-spec §5.7 / §5.8：{@code 409 LAST_ADMIN} 覆盖「操作自己」）。
+     *
+     * <p>注意判定位置：在 404 之后、业务校验之前。所以「编辑调用 #34 改自己」仍是 404
+     * （编辑器没有 {@code user:status}，权限闸已经把它挡在方法外），只有<strong>管理员</strong>
+     * 走到这里才会得到 40909——不会因为这条检查泄露某账号是否管理员。
+     */
+    private void requireNotSelf(long targetUserId) {
+        long currentUserId = CurrentUserHolder.require().userId();
+        if (currentUserId == targetUserId) {
+            throw new ApiException(ErrorCode.LAST_ADMIN);
+        }
+    }
 
     /**
      * 解析 {@code sort=字段,方向}，默认 {@code created_at,desc}；字段白名单与方向不合法 → 40018。
