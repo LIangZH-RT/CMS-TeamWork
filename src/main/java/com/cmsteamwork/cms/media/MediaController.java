@@ -1,6 +1,7 @@
 package com.cmsteamwork.cms.media;
 
 import com.cmsteamwork.cms.common.ApiResponse;
+import com.cmsteamwork.cms.common.aop.OperationLog;
 import com.cmsteamwork.cms.media.dto.MediaView;
 import com.cmsteamwork.cms.security.RequiresPermission;
 import jakarta.servlet.http.HttpServletRequest;
@@ -25,8 +26,9 @@ import org.springframework.web.multipart.MultipartFile;
  * <p>#29 / #43 已由 B 登记在 {@code AuthzWhitelist.OPTIONAL_AUTH}，故此处不加 {@code @RequiresPermission}，
  * 启动期权限覆盖检查不会报“漏声明”。#28 是写接口，必须声明权限点。
  *
- * <p><b>TODO(H)</b>：#28 上传是写操作，按 architecture §5.7 / api-spec §17 应加 {@code @OperationLog}
- * （操作人取当前用户）。该注解由 H 定义，待 H 的 PR 合并后在此补上。
+ * <p>操作日志（architecture.md §5.7、BR-OPLOG-001）：#28 上传标了 {@link OperationLog}，
+ * 模块 {@code MEDIA}。目标取上传成功的 {@code media_id}（来自返回值），失败时为空仍记一条失败记录。
+ * #29 / #43 是 GET 读出口，不记（SRS BR-OPLOG-001：只读请求不记录）。
  */
 @RestController
 public class MediaController {
@@ -53,6 +55,8 @@ public class MediaController {
     @PostMapping("/api/articles/{id}/media")
     @ResponseStatus(HttpStatus.CREATED)
     @RequiresPermission("media:upload")
+    @OperationLog(module = "MEDIA", operation = "MEDIA_UPLOAD",
+            targetType = "MEDIA", targetId = "#result?.data()?.mediaId()")
     public ApiResponse<MediaView> upload(@PathVariable("id") long articleId,
                                          @RequestParam(value = "usage", required = false) String usage,
                                          @RequestParam(value = "file", required = false) MultipartFile file) {

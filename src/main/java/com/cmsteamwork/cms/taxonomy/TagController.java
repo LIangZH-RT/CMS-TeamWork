@@ -1,6 +1,7 @@
 package com.cmsteamwork.cms.taxonomy;
 
 import com.cmsteamwork.cms.common.ApiResponse;
+import com.cmsteamwork.cms.common.aop.OperationLog;
 import com.cmsteamwork.cms.security.RequiresPermission;
 import com.cmsteamwork.cms.common.dto.PageResult;
 import com.cmsteamwork.cms.taxonomy.dto.TagCreateRequest;
@@ -49,6 +50,8 @@ public class TagController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @RequiresPermission("tag:create")
+    @OperationLog(module = "TAX", operation = "TAG_CREATE",
+            targetType = "TAG", targetId = "#result?.data()?.id()")
     public ApiResponse<TagView> create(@RequestBody TagCreateRequest request) {
         return ApiResponse.ok(taxonomyService.createTag(request.name()));
     }
@@ -56,6 +59,8 @@ public class TagController {
     /** #26 修改标签名称。 */
     @PutMapping("/{id}")
     @RequiresPermission("tag:update")
+    @OperationLog(module = "TAX", operation = "TAG_UPDATE",
+            targetType = "TAG", targetId = "#id")
     public ApiResponse<TagView> rename(@PathVariable("id") long id,
                                        @RequestBody TagRenameRequest request) {
         return ApiResponse.ok(taxonomyService.renameTag(id, request.name()));
@@ -64,6 +69,8 @@ public class TagController {
     /** #27 删除标签（逻辑删除）。 */
     @DeleteMapping("/{id}")
     @RequiresPermission("tag:delete")
+    @OperationLog(module = "TAX", operation = "TAG_DELETE",
+            targetType = "TAG", targetId = "#id")
     public ApiResponse<Void> delete(@PathVariable("id") long id) {
         taxonomyService.deleteTag(id);
         return ApiResponse.ok();

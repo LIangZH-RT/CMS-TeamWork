@@ -1,6 +1,7 @@
 package com.cmsteamwork.cms.system;
 
 import com.cmsteamwork.cms.common.ApiResponse;
+import com.cmsteamwork.cms.common.aop.OperationLog;
 import com.cmsteamwork.cms.common.dto.PageResult;
 import com.cmsteamwork.cms.common.enums.AccountStatus;
 import com.cmsteamwork.cms.common.enums.Role;
@@ -62,6 +63,8 @@ public class UserController {
      */
     @PutMapping("/{id}/status")
     @RequiresPermission("user:status")
+    @OperationLog(module = "USER", operation = "USER_STATUS",
+            targetType = "USER", targetId = "#id")
     public ApiResponse<Void> updateStatus(@PathVariable("id") long id,
                                           @Valid @RequestBody UserStatusRequest request) {
         userManagementService.updateStatus(id, request.status());
@@ -78,6 +81,8 @@ public class UserController {
      */
     @PutMapping("/{id}/role")
     @RequiresPermission("user:assign-role")
+    @OperationLog(module = "USER", operation = "USER_ROLE",
+            targetType = "USER", targetId = "#id")
     public ApiResponse<Void> assignRole(@PathVariable("id") long id,
                                         @Valid @RequestBody UserRoleRequest request) {
         userManagementService.assignRole(id, request.roleCode());

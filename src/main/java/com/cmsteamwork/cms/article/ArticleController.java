@@ -12,6 +12,7 @@ import com.cmsteamwork.cms.auth.CurrentUserHolder;
 import com.cmsteamwork.cms.common.ApiException;
 import com.cmsteamwork.cms.common.ApiResponse;
 import com.cmsteamwork.cms.common.ErrorCode;
+import com.cmsteamwork.cms.common.aop.OperationLog;
 import com.cmsteamwork.cms.common.dto.BatchResult;
 import com.cmsteamwork.cms.common.dto.PageResult;
 import com.cmsteamwork.cms.security.RequiresPermission;
@@ -115,12 +116,14 @@ public class ArticleController {
      * <p>成功返回 201，{@code data} 为完整 Article（含 {@code version=0}，
      * 前端编辑页保存时必须带它回来）。
      *
-     * <p><b>TODO(H)</b>：写操作按 architecture §5.7 / api-spec §17 应加 {@code @OperationLog}
-     * （操作人取当前用户）。该注解由 H 定义，待 H 的 PR 合并后在此补上。
+     * <p>操作日志：{@code ARTICLE} / {@code ARTICLE_CREATE}。创建成功的文章 id 由 SpEL 从返回值取
+     * （{@code #result} 由切面在方法返回后注入）；创建失败时 target 为空，仍记一条失败记录。
      */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @RequiresPermission("article:create")
+    @OperationLog(module = "ARTICLE", operation = "ARTICLE_CREATE",
+            targetType = "ARTICLE", targetId = "#result?.data()?.id()")
     public ApiResponse<ArticleView> create(@RequestBody(required = false) ArticleCreateRequest request) {
         if (request == null) {
             // 请求体是字面量 null 时 Jackson 给 null，不判空会 NPE → 500
@@ -133,10 +136,12 @@ public class ArticleController {
      * #9 编辑（全量替换）。{@code expected_version} 是编辑页加载时拿到的版本号：
      * 两个标签页同时编辑，后保存的一方得到 40907，不会被静默覆盖。
      *
-     * <p><b>TODO(H)</b>：同上，待 H 的 {@code @OperationLog} 合入后补。
+     * <p>操作日志：{@code ARTICLE} / {@code ARTICLE_UPDATE}，目标是被编辑的文章 id。
      */
     @PutMapping("/{id}")
     @RequiresPermission("article:update")
+    @OperationLog(module = "ARTICLE", operation = "ARTICLE_UPDATE",
+            targetType = "ARTICLE", targetId = "#id")
     public ApiResponse<ArticleView> update(@PathVariable("id") long id,
                                            @RequestBody(required = false) ArticleUpdateRequest request) {
         if (request == null) {
@@ -149,10 +154,12 @@ public class ArticleController {
      * #10 删除草稿（逻辑删除，不可恢复）。{@code confirm=true} 是二次确认标记，
      * 缺失返回 40013；只有「从未提交过」的草稿可删（40903）。
      *
-     * <p><b>TODO(H)</b>：同上，待 H 的 {@code @OperationLog} 合入后补。
+     * <p>操作日志：{@code ARTICLE} / {@code ARTICLE_DELETE}，目标是被逻辑删除的文章 id。
      */
     @DeleteMapping("/{id}")
     @RequiresPermission("article:delete")
+    @OperationLog(module = "ARTICLE", operation = "ARTICLE_DELETE",
+            targetType = "ARTICLE", targetId = "#id")
     public ApiResponse<Void> delete(@PathVariable("id") long id,
                                     @RequestParam(name = "confirm", required = false) Boolean confirm) {
         articleService.delete(id, confirm);
@@ -165,10 +172,12 @@ public class ArticleController {
      * <p>放在 {@code /batch-delete} 而不是复用 #10：批量语义（部分成功、逐条结果）
      * 与单条完全不同，合成一个接口会让「失败时到底删了几条」变得不可解释。
      *
-     * <p><b>TODO(H)</b>：同上，待 H 的 {@code @OperationLog} 合入后补。
+     * <p>操作日志：{@code ARTICLE} / {@code ARTICLE_BATCH_DELETE}。批量不填 {@code targetId}
+     * （architecture §5.7、schema §6.3：批量操作的 {@code target_id} 为空）；逐条结果在响应里。
      */
     @PostMapping("/batch-delete")
     @RequiresPermission("article:delete")
+    @OperationLog(module = "ARTICLE", operation = "ARTICLE_BATCH_DELETE", targetType = "ARTICLE")
     public ApiResponse<BatchResult> batchDelete(@RequestBody(required = false) BatchDeleteRequest request) {
         if (request == null) {
             throw new ApiException(ErrorCode.PARAM_INVALID);
@@ -188,6 +197,8 @@ public class ArticleController {
      */
     @PostMapping("/{id}/submit")
     @RequiresPermission("article:submit")
+    @OperationLog(module = "ARTICLE", operation = "ARTICLE_SUBMIT",
+            targetType = "ARTICLE", targetId = "#id")
     public ApiResponse<ArticleFlowResult> submit(@PathVariable("id") long id) {
         long actorId = CurrentUserHolder.require().userId();
         return ApiResponse.ok(stateMachine.submit(id, actorId));
@@ -201,6 +212,8 @@ public class ArticleController {
      */
     @PostMapping("/{id}/withdraw")
     @RequiresPermission("article:withdraw")
+    @OperationLog(module = "ARTICLE", operation = "ARTICLE_WITHDRAW",
+            targetType = "ARTICLE", targetId = "#id")
     public ApiResponse<ArticleFlowResult> withdraw(@PathVariable("id") long id) {
         long actorId = CurrentUserHolder.require().userId();
         return ApiResponse.ok(stateMachine.withdraw(id, actorId));
@@ -215,6 +228,8 @@ public class ArticleController {
      */
     @PostMapping("/{id}/reschedule")
     @RequiresPermission("article:reschedule")
+    @OperationLog(module = "ARTICLE", operation = "ARTICLE_RESCHEDULE",
+            targetType = "ARTICLE", targetId = "#id")
     public ApiResponse<ArticleFlowResult> reschedule(@PathVariable("id") long id,
                                                      @Valid @RequestBody RescheduleRequest request) {
         long actorId = CurrentUserHolder.require().userId();
