@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<!--
+  AdminUserQueryMapper.xml
+  归属 G，system 包。只读查询，不提供写方法。
+  安全：keyword 用 CONCAT('%', #{keyword}, '%') 做模糊匹配；
+  orderBy 由 Java 白名单校验后传入，不允许用户自由指定（SQL 注入防线）。
+-->
+<mapper namespace="com.cmsteamwork.cms.system.mapper.AdminUserQueryMapper">
+
+    <resultMap id="AdminUserViewMap" type="com.cmsteamwork.cms.system.dto.AdminUserView">
+        <id property="id"           column="id"/>
+        <result property="username" column="username"/>
+        <result property="role"     column="role_code"/>
+        <result property="roleName" column="role_name"/>
+        <result property="status"   column="status"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+
+    <select id="selectUserList" resultMap="AdminUserViewMap">
+        SELECT u.id, u.username, r.code AS role_code, r.name AS role_name,
+               u.status, u.created_at, u.updated_at
+          FROM `user` u
+          JOIN role r ON r.id = u.role_id
+        <where>
+            <if test="keyword != null and keyword != ''">
+                AND u.username LIKE CONCAT('%', #{keyword}, '%')
+            </if>
+            <if test="role != null and role != ''">
+                AND r.code = #{role}
+            </if>
+            <if test="status != null">
+                AND u.status = #{status}
+            </if>
+        </where>
+        ORDER BY ${orderBy} ${orderDir}
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countUsers" resultType="long">
+        SELECT COUNT(*)
+          FROM `user` u
+          JOIN role r ON r.id = u.role_id
+        <where>
+            <if test="keyword != null and keyword != ''">
+                AND u.username LIKE CONCAT('%', #{keyword}, '%')
+            </if>
+            <if test="role != null and role != ''">
+                AND r.code = #{role}
+            </if>
+            <if test="status != null">
+                AND u.status = #{status}
+            </if>
+        </where>
+    </select>
+
+    <!-- 其他启用的管理员数量（排除指定 id 本身）。用于防最后一个管理员被改走。 -->
+    <select id="countOtherEnabledAdmins" resultType="int">
+        SELECT COUNT(*)
+          FROM `user` u
+          JOIN role r ON r.id = u.role_id
+         WHERE r.code = 'ADMIN'
+           AND u.status = 'ENABLED'
+           AND u.id != #{excludeId}
+    </select>
+
+    <!-- 某编辑名下的文章数量（按 author_id 统计未逻辑删除的）。提升为管理员前检查 BR-ROLE-003。 -->
+    <select id="countArticlesByAuthor" resultType="int">
+        SELECT COUNT(*)
+          FROM article
+         WHERE author_id = #{authorId}
+           AND deleted = 0
+    </select>
+</mapper>

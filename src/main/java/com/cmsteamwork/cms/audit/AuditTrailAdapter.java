@@ -59,6 +59,7 @@ public class AuditTrailAdapter implements AuditTrailGateway {
                 event.reason(),
                 event.rejectCategory(),
                 event.publishedAt(),
+                // 审核流不涉及改期与到期发布：scheduleFrom/scheduleTo/relatedApprovalId 保持 null
                 null,
                 null,
                 null,
