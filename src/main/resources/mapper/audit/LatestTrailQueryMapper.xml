@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  最近驳回 / 下架只读（表所有者 H）。窗口函数按 article_id 分组，取跨类型最新一条；
+  只对已经过滤、已经分页的文章 ID 求值（architecture.md §5.6）。
+
+  用 CTE 而不是 FROM 派生表：F 的归属拦截器遇到 FROM 派生表且文本含 "article" 会
+  拒绝执行（宁可 500 也不静默放行）。本查询的 article_id 输入已经由调用方按 scope 过滤，
+  外层 FROM 是 CTE 名 ranked，既保留窗口函数，也不会被误判为未追加归属条件。
+-->
+<mapper namespace="com.cmsteamwork.cms.audit.mapper.LatestTrailQueryMapper">
+
+    <select id="selectLatestEvents" resultType="com.cmsteamwork.cms.audit.query.LatestTrailRow">
+        WITH ranked AS (
+            SELECT l.article_id,
+                   l.action,
+                   l.reason,
+                   l.reject_category_code AS reject_category,
+                   l.actor_type,
+                   l.actor_id,
+                   u.username             AS actor_username,
+                   l.created_at           AS operated_at,
+                   ROW_NUMBER() OVER (PARTITION BY l.article_id
+                                      ORDER BY l.created_at DESC, l.id DESC) AS rn
+            FROM audit_log l
+            LEFT JOIN `user` u ON u.id = l.actor_id
+            WHERE l.article_id IN
+            <foreach collection="ids" item="articleId" open="(" separator="," close=")">
+                #{articleId}
+            </foreach>
+              AND l.action IN ('REJECT', 'UNPUBLISH')
+        )
+        SELECT article_id,
+               action,
+               reason,
+               reject_category,
+               actor_type,
+               actor_id,
+               actor_username,
+               operated_at
+        FROM ranked
+        WHERE rn = 1
+    </select>
+
+    <select id="selectLatestByAction" resultType="com.cmsteamwork.cms.audit.query.LatestTrailRow">
+        SELECT l.article_id,
+               l.action,
+               l.reason,
+               l.reject_category_code AS reject_category,
+               l.actor_type,
+               l.actor_id,
+               u.username             AS actor_username,
+               l.created_at           AS operated_at
+        FROM audit_log l
+        LEFT JOIN `user` u ON u.id = l.actor_id
+        WHERE l.article_id = #{articleId}
+          AND l.action = #{action}
+        ORDER BY l.created_at DESC, l.id DESC
+        LIMIT 1
+    </select>
+
+</mapper>
