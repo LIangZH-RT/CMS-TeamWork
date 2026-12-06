@@ -37,6 +37,7 @@ public class AuditLogQueryService {
 
     @Transactional(readOnly = true)
     public List<AuditLogView> listByArticle(long articleId) {
+        // 先看文章在当前 scope 下可不可见，查不到就当 404；然后再取留痕。
         Long visibleArticleId = queryMapper.selectVisibleArticleId(articleId);
         if (visibleArticleId == null) {
             throw ApiException.notFound();
@@ -51,6 +52,7 @@ public class AuditLogQueryService {
     }
 
     private AuditLogView toView(AuditLogRow row) {
+        // 系统操作人的 id 和用户名保持 null，接口里不要造空字符串。
         AuditAction action = AuditAction.valueOf(row.getAction());
         ActorType actorType = ActorType.valueOf(row.getActorType());
         AuditActorView operator = new AuditActorView(

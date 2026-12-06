@@ -17,6 +17,7 @@ import java.util.Set;
  * <p>末尾固定追加 {@code id ASC} 保证分页稳定（同一时间戳的行顺序不再依赖数据库实现）。
  * 这是 {@code #44} 的实现；后续其它列表也可以直接复用同一口径，避免每个列表各写一套。
  */
+// H：列表排序的白名单解析。客户端只传字段，真正进 SQL 的是这里映射出来的列名。
 public final class SortParser {
 
     /** 解析后的一项排序。{@code column} 是白名单里的常量，不是用户输入。 */
@@ -42,6 +43,7 @@ public final class SortParser {
 
         List<Sort> sorts = new ArrayList<>();
         Set<String> seenFields = new LinkedHashSet<>();
+        // 只认“字段,方向”；不在白名单就 400 SORT_FIELD_INVALID。
         if (rawSorts != null) {
             for (String raw : rawSorts) {
                 if (raw == null || raw.isBlank()) {
@@ -67,6 +69,7 @@ public final class SortParser {
         if (sorts.isEmpty()) {
             sorts.add(new Sort(defaultField, whitelist.get(defaultField), false));
         }
+        // 末尾补 id，保证同一时间的数据分页顺序稳定。
         if (idColumn != null) {
             sorts.add(new Sort("id", idColumn, true));
         }

@@ -9,6 +9,7 @@ import java.time.LocalDateTime;
  * {@code user.username}（操作人登录名）、{@code review_standard.version_code}（审核标准版本）。
  * 动作与操作人类型先以字符串接收，由 Service 转成共享枚举，避免 MyBatis 对枚举映射产生歧义。
  */
+// H：查询用的行对象，比接口对象多一个审核标准版本和操作人登录名。
 public class AuditLogRow {
 
     private Long id;

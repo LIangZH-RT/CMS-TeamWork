@@ -16,6 +16,7 @@ import java.time.LocalDateTime;
  * <p>不存操作人登录名（由 {@code operator_id} 决定，存了就是传递依赖），
  * 也不存请求体、密码或登录失败时尝试的登录名（BR-OPLOG-003）。
  */
+// H：sys_operation_log 的实体，字段和 V10 迁移一一对应。
 @TableName("sys_operation_log")
 public class SysOperationLogEntity {
 
@@ -26,6 +27,7 @@ public class SysOperationLogEntity {
     private Long operatorId;
 
     /** 取值域见 {@link OplogModule}，{@code @EnumValue} 让 MP 读写 {@code code()}。 */
+    // 存的是 OplogModule 的 code。
     private OplogModule module;
 
     /** 如 {@code ARTICLE_DELETE}、{@code LOGIN_FAILED}；数据库 CHECK 限制为大写字母与下划线。 */
@@ -45,6 +47,7 @@ public class SysOperationLogEntity {
     private Boolean success;
 
     /** 失败时的业务码；成功为 {@code null}。 */
+    // 成功时 error_code 为 null；失败必须有业务码。
     private Integer errorCode;
 
     private Integer durationMs;

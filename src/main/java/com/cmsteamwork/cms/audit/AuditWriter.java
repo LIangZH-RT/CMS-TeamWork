@@ -29,6 +29,7 @@ import java.time.LocalDateTime;
  * <p>时间取注入的 UTC {@link Clock}，与 {@code MetaObjectFillHandler} 的口径一致
  * （库里存 UTC，出口由 Jackson 换算 {@code +08:00}，api-spec §1.3）。
  */
+// H：留痕写入入口。业务都走 append，不在别的地方直接写 audit_log。
 @Component
 public class AuditWriter {
 
@@ -49,6 +50,7 @@ public class AuditWriter {
      * @throws AuditRuleViolationException 条件字段不满足（调用方代码错误，携带 AUD-01～AUD-08 规则编号）
      */
     public void append(AuditRecord record) {
+        // 先按事件类型校验必填字段，再 insert；校验不过说明调用方写错了。
         validate(record);
 
         AuditLogEntity row = new AuditLogEntity();
@@ -76,6 +78,7 @@ public class AuditWriter {
      * （驳回另需类别与意见）；下架必须有原因；到期自动发布必须有实际发布时间与关联审核通过留痕。
      */
     private void validate(AuditRecord record) {
+        // 七类事件分别卡字段，数据库只兜底三条 CHECK，剩下的规则都在这里。
         if (record.action() == null) {
             throw new AuditRuleViolationException("AUD-08", "留痕缺少操作类型");
         }
@@ -160,6 +163,7 @@ public class AuditWriter {
 
     /** BR-AUDIT-004：用户主体必须带账号 ID，系统主体必须不带。 */
     private void requireActor(AuditRecord record) {
+        // 用户事件必须有账号 id，系统事件不能有账号 id。
         if (record.actorType() == null) {
             throw new AuditRuleViolationException("AUD-08", "留痕缺少操作人类型");
         }
@@ -219,6 +223,7 @@ public class AuditWriter {
      * 挡不住「拿 A 文章的轮次去核 B 文章」。
      */
     private void requireRelatedSubmission(AuditRecord record) {
+        // 审核通过/驳回必须关联同一篇文章的这一轮提交，防止旧页面审新内容。
         Long relatedSubmissionId = record.relatedSubmissionId();
         if (relatedSubmissionId == null) {
             throw new AuditRuleViolationException("AUD-06",
@@ -238,6 +243,7 @@ public class AuditWriter {
      * 显式表达，不靠 {@code publishedAt} 是否为空反推——否则调用方漏传时只会静默入库。
      */
     private void requireApprovePublishTime(AuditRecord record) {
+        // 立即发布必须有发布时间；进待发布不能带发布时间。
         if (record.publishedImmediately()) {
             if (record.publishedAt() == null) {
                 throw new AuditRuleViolationException("AUD-04",

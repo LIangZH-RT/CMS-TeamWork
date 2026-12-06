@@ -8,6 +8,7 @@ import java.time.LocalDateTime;
  * <p>比视图多一个 {@code operator_username} 联表列；{@code module} 先以字符串接收，
  * 由 Service 转成 {@code OplogModule}。
  */
+// H：查询行，比接口对象多一个 operator_username。
 public class OperationLogRow {
 
     private Long id;

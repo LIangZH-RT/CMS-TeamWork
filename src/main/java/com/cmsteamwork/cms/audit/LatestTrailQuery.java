@@ -23,6 +23,7 @@ import java.util.Map;
  * <p><b>不是留痕列表</b>（那是 #19，见 {@link AuditLogQueryService}）：
  * 这里只回答「最近一次原因是什么」，不返回全部历史，也不接受分页。
  */
+// H：列表的“最近一次驳回/下架”查询。一次窗口查询搞定一批文章，避免 N+1。
 @Service
 public class LatestTrailQuery {
 
@@ -37,6 +38,7 @@ public class LatestTrailQuery {
      * @return 文章 ID → 最近一条驳回 / 下架；从未发生的文章不在结果里
      */
     public Map<Long, LatestTrailRow> latestEvents(Collection<Long> articleIds) {
+        // 传进来的文章 id 必须已经按 scope 过滤并分页，不能先查全量。
         if (articleIds == null || articleIds.isEmpty()) {
             return Map.of();
         }

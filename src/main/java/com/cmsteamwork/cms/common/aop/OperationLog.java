@@ -25,12 +25,14 @@ import java.lang.annotation.Target;
  * <p><b>不记请求体、不记密码、不记登录失败时尝试的登录名</b>（BR-OPLOG-003）：
  * 切面只读取方法、路径、客户端地址、结果码与耗时。
  */
+// H：写接口上标这个，切面会统一记操作日志；读接口不用标。
 @Target(ElementType.METHOD)
 @Retention(RetentionPolicy.RUNTIME)
 @Documented
 public @interface OperationLog {
 
     /** 模块，取值见 {@code OplogModule}：AUTH / ARTICLE / REVIEW / TAX / MEDIA / USER。 */
+    // 模块和操作类型都要和数据库 CHECK 对得上，写错不会静默入库。
     String module();
 
     /** 操作类型，如 {@code ARTICLE_DELETE}、{@code LOGIN}；必须匹配 {@code ^[A-Z][A-Z_]*$}。 */
@@ -43,5 +45,6 @@ public @interface OperationLog {
      * 目标 ID 的 SpEL，从方法参数取值，如 {@code "#id"}。
      * 批量操作不填；求值失败或非正整数时按 {@code null} 处理（{@code target_id} 可空）。
      */
+    // 目标 id 用 SpEL 从方法参数取，批量操作不填。
     String targetId() default "";
 }

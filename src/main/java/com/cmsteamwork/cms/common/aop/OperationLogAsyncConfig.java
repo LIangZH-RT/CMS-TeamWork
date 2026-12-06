@@ -15,6 +15,7 @@ import java.util.concurrent.ThreadPoolExecutor;
  * <p>容量小、可丢弃：操作日志是「尽力写入」的运维记录（BR-OPLOG-004），
  * 不能因为日志积压把请求线程拖住。丢弃只影响可观测性，不影响业务与留痕。
  */
+// H：给操作日志单独一个线程池，避免和定时任务抢线程。
 @Configuration
 public class OperationLogAsyncConfig {
 
@@ -25,7 +26,7 @@ public class OperationLogAsyncConfig {
         executor.setMaxPoolSize(2);
         executor.setQueueCapacity(500);
         executor.setThreadNamePrefix("oplog-");
-        // 队列满时直接丢弃新日志，不阻塞业务线程；丢弃事件由 JDK 静默处理
+        // 队列满了就丢日志，优先保证业务请求不被日志拖住。
         executor.setRejectedExecutionHandler(new ThreadPoolExecutor.DiscardPolicy());
         executor.setWaitForTasksToCompleteOnShutdown(false);
         // 不在这里调用 initialize()：本 Bean 由 Spring 管理，afterPropertiesSet 会初始化一次，

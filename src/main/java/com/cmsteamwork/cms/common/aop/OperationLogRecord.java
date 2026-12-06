@@ -22,6 +22,7 @@ import java.time.LocalDateTime;
  * @param durationMs 耗时（毫秒）
  * @param createdAt  服务端时间（UTC）
  */
+// H：切面组装好的一条操作日志，交给异步写入器落库。
 public record OperationLogRecord(Long operatorId,
                                  String module,
                                  String operation,

@@ -17,6 +17,7 @@ import org.apache.ibatis.annotations.Select;
  * <p>{@code action} 是 {@code AuditAction} 枚举，MyBatis 默认按枚举名写库；
  * 枚举名与数据库取值逐字相同（如 {@code SUBMIT}），因此不需要额外 TypeHandler。
  */
+// H：留痕只增不改，这里只留 insert 和两条 select。
 @Mapper
 public interface AuditLogMapper {
 

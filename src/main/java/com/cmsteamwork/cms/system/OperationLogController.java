@@ -20,6 +20,7 @@ import java.util.List;
  * <p>筛选：操作人、模块、是否成功、时间范围；排序只允许 {@code created_at}。
  * 只读，<b>没有修改或删除日志的接口</b>（BR-OPLOG-005）。
  */
+// H：#44 操作日志查询，只有管理员能看。
 @RestController
 @RequestMapping("/api/admin")
 public class OperationLogController {
@@ -31,6 +32,7 @@ public class OperationLogController {
     }
 
     /** #44 分页查询操作日志。 */
+    // Controller 只收参数，具体校验交给 OperationLogFilter。
     @GetMapping("/operation-logs")
     @RequiresPermission("oplog:read")
     public ApiResponse<PageResult<OperationLogView>> list(

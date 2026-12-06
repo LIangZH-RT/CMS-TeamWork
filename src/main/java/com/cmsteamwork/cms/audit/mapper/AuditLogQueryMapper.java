@@ -16,6 +16,7 @@ import java.util.List;
  * 由 F 的归属拦截器自动追加 {@code author_id} / {@code status} 条件。
  * 编辑访问他人文章、管理员访问不存在的文章都得到同一结果（查不到 → 404，INV-09）。
  */
+// H：#19 的只读查询，先判文章可见性，再查留痕。
 @Mapper
 public interface AuditLogQueryMapper {
 

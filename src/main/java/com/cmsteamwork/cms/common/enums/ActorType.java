@@ -14,6 +14,7 @@ import com.baomidou.mybatisplus.annotation.EnumValue;
  * <p>数据库 {@code audit_log.actor_type} 的取值与接口输出是同一套英文代码，
  * {@code @EnumValue} 让 MyBatis-Plus 直接读写 {@link #code()}，不做中英映射。
  */
+// H：留痕操作人只有用户和系统两种，系统目前只给“到期自动发布”用。
 public enum ActorType {
 
     /** 用户账号（归属编辑、管理员）。 */

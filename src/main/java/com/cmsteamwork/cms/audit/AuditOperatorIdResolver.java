@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
  * <p>必须在<b>请求线程</b>里取值：{@code CurrentUserHolder} 是 ThreadLocal，
  * 异步线程里没有请求上下文。切面在派发到线程池之前就已经调用本类。
  */
+// H：把 auth 的当前用户适配给 common/aop，这样切面不用反过来依赖业务包。
 @Component
 public class AuditOperatorIdResolver implements OperatorIdResolver {
 

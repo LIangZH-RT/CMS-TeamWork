@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>本类只做 INSERT，不提供 update / delete（BR-OPLOG-005、INV-04）。
  */
+// H：真正 insert 的地方。REQUIRES_NEW 保证日志事务和业务事务分开。
 @Component
 public class OperationLogRepository {
 
@@ -30,6 +31,7 @@ public class OperationLogRepository {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void insert(OperationLogRecord record) {
+        // 只 insert。这个表不允许改和删，所以这里也不提供对应方法。
         SysOperationLogEntity row = new SysOperationLogEntity();
         row.setOperatorId(record.operatorId());
         row.setModule(OplogModule.from(record.module()));

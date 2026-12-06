@@ -15,6 +15,7 @@ import org.apache.ibatis.annotations.Options;
  * <p>{@code module} 是 {@code OplogModule} 枚举，MyBatis 默认按枚举名写库；
  * 枚举名与数据库取值逐字相同（如 {@code ARTICLE}），不需要额外 TypeHandler。
  */
+// H：只留 insert，不继承 BaseMapper，避免把 update/delete 也带进来。
 @Mapper
 public interface SysOperationLogMapper {
 

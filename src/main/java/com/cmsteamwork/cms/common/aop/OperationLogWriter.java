@@ -16,6 +16,7 @@ import org.springframework.stereotype.Component;
  * 异步线程里的任何异常都在这里吞掉并记录，业务请求早已返回。
  * 线程池满时按「尽力写入」丢弃，也不阻塞业务（{@link OperationLogAsyncConfig}）。
  */
+// H：异步写操作日志。这里只负责把记录丢到线程池，失败也不回传业务。
 @Component
 public class OperationLogWriter {
 
@@ -29,6 +30,7 @@ public class OperationLogWriter {
 
     @Async("operationLogExecutor")
     public void write(OperationLogRecord record) {
+        // 独立线程里写，失败只打应用日志；业务早就返回了，不能因为日志失败再报错。
         try {
             repository.insert(record);
         } catch (RuntimeException ex) {

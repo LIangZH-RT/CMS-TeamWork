@@ -21,6 +21,7 @@ import java.time.LocalDateTime;
  * </ul>
  * 「不写入」的字段保持 {@code null}，不写空字符串占位（SRS §6.6、api-spec §1.2）。
  */
+// H：一条留痕的内容。不同事件用不同工厂方法，免得调用方漏字段。
 public record AuditRecord(AuditAction action,
                           long articleId,
                           ActorType actorType,
@@ -36,6 +37,7 @@ public record AuditRecord(AuditAction action,
                           boolean publishedImmediately) {
 
     /** 提交审核（归属编辑）：只写文章、操作人与操作时间。 */
+    // 提交和撤回只需要文章和操作人，别的字段都不写。
     public static AuditRecord submit(long articleId, long actorId) {
         return new AuditRecord(AuditAction.SUBMIT, articleId, ActorType.USER, actorId,
                 null, null, null, null, null, null, null, null, false);
@@ -55,6 +57,7 @@ public record AuditRecord(AuditAction action,
     }
 
     /** 审核通过并立即发布：{@code publishedAt} 必填（AUD-04、SRS §6.6 实际发布时间规则）。 */
+    // 审核通过分两种：立即发布要带发布时间，进待发布不能带。
     public static AuditRecord approvePublished(long articleId, long actorId, int reviewStandardId,
                                                LocalDateTime publishedAt, long relatedSubmissionId) {
         return new AuditRecord(AuditAction.APPROVE, articleId, ActorType.USER, actorId,
@@ -82,6 +85,7 @@ public record AuditRecord(AuditAction action,
     }
 
     /** 到期自动发布：系统主体，必须有实际发布时间与所依据的审核通过留痕（SRS §6.6）。 */
+    // 到期发布是系统操作，没有账号 id，但要关联当时的审核通过记录。
     public static AuditRecord autoPublish(long articleId, LocalDateTime publishedAt, long relatedApprovalId) {
         return new AuditRecord(AuditAction.AUTO_PUBLISH, articleId, ActorType.SYSTEM, null,
                 null, null, null, publishedAt, null, null, relatedApprovalId, null, false);

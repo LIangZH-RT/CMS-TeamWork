@@ -10,6 +10,7 @@ package com.cmsteamwork.cms.common.aop;
  * <p>依赖方向因此是：{@code audit/}（H 的适配类）→ {@code common/aop/}（本接口）。
  * 切面只认识本接口，不认识 {@code auth/}。
  */
+// H：common 到 auth 的端口，切面只认识这个接口，不认识 CurrentUserHolder。
 public interface OperatorIdResolver {
 
     /**

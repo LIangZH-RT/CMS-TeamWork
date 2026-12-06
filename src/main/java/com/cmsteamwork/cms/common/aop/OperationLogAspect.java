@@ -45,6 +45,7 @@ import java.util.regex.Pattern;
  * {@code CurrentUserHolder}）；登录成功时请求线程里还没有当前用户，按 architecture §5.7
  * 从方法返回的 {@code user_id} 取。登录失败没有操作人，记为匿名。
  */
+// H：操作日志切面。写接口标了 @OperationLog 就会进来，成功失败都记一条。
 @Aspect
 @Component
 @Order(1)
@@ -80,6 +81,7 @@ public class OperationLogAspect {
     @Around("@annotation(operationLog)")
     public Object log(ProceedingJoinPoint joinPoint, OperationLog operationLog) throws Throwable {
         long startedAtNanos = System.nanoTime();
+        // 先拿当前用户；登录成功的请求这时 ThreadLocal 里还没人，后面再从返回值补。
         Long operatorId = operatorIdResolver.currentOperatorId();
 
         HttpServletRequest request = currentRequest();
@@ -98,6 +100,7 @@ public class OperationLogAspect {
             errorCode = errorCodeOf(failure);
             throw failure;
         } finally {
+            // 不管业务抛不抛异常，finally 里都要把日志丢出去，不能影响原异常。
             // 登录成功：请求线程里还没有当前用户，从返回体的 user_id 取（architecture §5.7）
             if (operatorId == null && success) {
                 operatorId = loginOperatorId(operationLog, result);
@@ -111,13 +114,14 @@ public class OperationLogAspect {
                           String httpMethod, String requestUri, String clientIp,
                           boolean success, Integer errorCode, long startedAtNanos, Object result) {
         try {
+            // 注解写错属于代码问题，记一条错误日志后跳过，不让业务跟着挂。
             String moduleCode = validatedModule(operationLog);
             String operation = validatedOperation(operationLog);
             if (moduleCode == null || operation == null) {
                 return;
             }
+            // 只记写请求；GET 不记，数据库 CHECK 也只允许这四种方法。
             if (httpMethod == null || !WRITE_METHODS.contains(httpMethod)) {
-                // GET 或非 HTTP 线程：不记录（SRS BR-OPLOG-001）
                 return;
             }
 
@@ -177,6 +181,7 @@ public class OperationLogAspect {
      * <p>求值失败或结果不是正整数时按 {@code null} 处理：{@code target_id} 可空，
      * 不能因为注解里的表达式写错就让业务请求失败。
      */
+    // targetId 是 SpEL，写错就按 null 记，不抛给业务。
     private Long resolveTargetId(ProceedingJoinPoint joinPoint, OperationLog operationLog, Object result) {
         String expressionText = operationLog.targetId();
         if (expressionText == null || expressionText.isBlank()) {
@@ -208,6 +213,7 @@ public class OperationLogAspect {
      * 登录成功的操作人：{@code ApiResponse.data.user.id}。
      * 只对 {@code module=AUTH, operation=LOGIN} 生效，避免把注册返回的用户误当成操作人。
      */
+    // 登录成功时操作人从返回的 user.id 拿；登录失败本来就没有操作人。
     private Long loginOperatorId(OperationLog operationLog, Object result) {
         if (!"AUTH".equalsIgnoreCase(operationLog.module())
                 || operationLog.operation() == null
@@ -237,6 +243,7 @@ public class OperationLogAspect {
         }
     }
 
+    // 业务异常用统一错误码，其它异常统一记 50000。
     private Integer errorCodeOf(Throwable failure) {
         if (failure instanceof ApiException apiException) {
             return apiException.getErrorCode().code();

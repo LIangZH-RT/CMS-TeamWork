@@ -18,6 +18,7 @@ import java.time.LocalDateTime;
  *   <li>{@code relatedSubmissionId}：只在 {@code APPROVE} / {@code REJECT} 有值。</li>
  * </ul>
  */
+// H：#19 返回的留痕对象，字段按 api-spec §4.13。
 public record AuditLogView(long id,
                            long articleId,
                            AuditAction action,

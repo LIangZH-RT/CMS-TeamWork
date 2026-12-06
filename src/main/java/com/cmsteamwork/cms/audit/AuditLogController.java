@@ -17,6 +17,7 @@ import java.util.List;
  * 权限点 {@code audit:read}：编辑与管理员都持有，但归属 scope 决定编辑只能取到自己的文章
  * （管理员持有 {@code article:read:all}，scope 为 ALL）。<b>没有修改或删除留痕的接口。</b>
  */
+// H：#19 文章留痕接口，只读，没有修改和删除。
 @RestController
 @RequestMapping("/api/articles")
 public class AuditLogController {
@@ -28,6 +29,7 @@ public class AuditLogController {
     }
 
     /** #19 查看文章留痕；不存在、他人文章统一 404。 */
+    // audit:read 两个角色都有；编辑只能看自己的文章，管理员看全部。
     @GetMapping("/{id}/audit-logs")
     @RequiresPermission("audit:read")
     public ApiResponse<List<AuditLogView>> list(@PathVariable("id") long articleId) {

@@ -8,6 +8,7 @@ import java.time.LocalDateTime;
  * <p>只取 {@code REJECT} / {@code UNPUBLISH} 两类，跨类型按操作时间取最新一条；
  * 文章后续重新提交、审核通过、再次发布都<b>不清除</b>该值。
  */
+// H：最近驳回/下架的查询行，只装列表要展示的字段。
 public class LatestTrailRow {
 
     private Long articleId;

@@ -10,6 +10,7 @@ import com.baomidou.mybatisplus.annotation.EnumValue;
  * 注意 {@code OPLOG} <b>不是</b>可写入的模块值：它只是权限点与接口分组，
  * 查询操作日志本身是 GET，不记操作日志（BR-OPLOG-001）。
  */
+// H：操作日志的模块值。和 sys_operation_log 的 CHECK 一致，OPLOG 本身不是模块。
 public enum OplogModule {
 
     /** 认证：登录成功、登录失败、登出。 */
@@ -41,6 +42,7 @@ public enum OplogModule {
      * 注解里写错字时抛 {@link IllegalArgumentException}，由切面记录错误并跳过写入。
      */
     public static OplogModule from(String code) {
+        // 查询参数走这里校验；注解里写错则由切面记错误日志后跳过。
         if (code != null) {
             String normalized = code.trim();
             for (OplogModule module : values()) {

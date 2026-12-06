@@ -31,6 +31,7 @@ public class OperationLogQueryService {
 
     @Transactional(readOnly = true)
     public PageResult<OperationLogView> list(OperationLogFilter filter) {
+        // 分页查 sys_operation_log，联表拿操作人登录名。
         Page<OperationLogRow> page = new Page<>(filter.getPage(), filter.getPageSize());
         IPage<OperationLogRow> result = queryMapper.selectPage(page, filter);
 
@@ -42,6 +43,7 @@ public class OperationLogQueryService {
     }
 
     private OperationLogView toView(OperationLogRow row) {
+        // 匿名操作 operator 返回 null，其它字段直接映射。
         OperatorBriefView operator = row.getOperatorId() == null
                 ? null
                 : new OperatorBriefView(row.getOperatorId(), row.getOperatorUsername());

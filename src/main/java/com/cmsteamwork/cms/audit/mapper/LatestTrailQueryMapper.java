@@ -16,6 +16,7 @@ import java.util.List;
  * <p>调用方必须传入<b>过滤后</b>的文章 ID 列表；不能先查全量留痕再过滤，
  * 否则会通过「返回了不属于我的文章的原因」泄露内容（BR-SEARCH-003 同类风险）。
  */
+// H：最近驳回/下架的窗口查询，输入是已经过滤好的文章 id。
 @Mapper
 public interface LatestTrailQueryMapper {
 

@@ -24,6 +24,7 @@ import java.util.Map;
  *
  * <p>{@code orderBy} 只由白名单常量拼成，客户端字符串不会进入 SQL（BR-SEARCH-007）。
  */
+// H：#44 的查询条件，分页、操作人、模块、成功、时间、排序都在这解析。
 public final class OperationLogFilter {
 
     /** 排序白名单：接口字段名 → SQL 列；末尾固定追加 id（BR-SEARCH-007 只允许 created_at）。 */
@@ -58,6 +59,7 @@ public final class OperationLogFilter {
     public static OperationLogFilter of(Long operatorId, String moduleCode, Boolean success,
                                         String from, String to, List<String> sorts,
                                         Integer page, Integer pageSize) {
+        // 时间必须带偏移，排序只允许 created_at；不合法统一 400。
         int resolvedPage = page == null ? 1 : page;
         int resolvedPageSize = pageSize == null ? 20 : pageSize;
         if (resolvedPage < 1 || resolvedPageSize < 1 || resolvedPageSize > 100) {
