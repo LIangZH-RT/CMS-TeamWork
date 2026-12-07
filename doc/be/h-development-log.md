@@ -10,7 +10,7 @@
 | 11.23～12.04 | 项目立项、SRS/api-spec/architecture/schema 阅读、H 分工确认、JDK/Maven/MySQL/Tomcat 环境准备 | 无代码提交；确认 H 的范围是 common、audit、@OperationLog、#19、#44 |
 | 12.05 | `common` 枚举、时间/排序解析、`@OperationLog` 注解、操作日志切面、异步写入、`AuditWriter` 七类事件、#19、#44 | 10 个 feat 提交；`mvn test` / `package` 通过；`/api/health` 200 |
 | 12.06 | 交付说明、IDEA/数据库 runbook、数据库冒烟脚本、H 代码注释 | 3 个 docs/test 提交；`h-db-smoke.ps1` PASS（17 表、v11、admin=1） |
-| 12.07 | 课设报告、接口冒烟脚本、PR #31 复核 | 71 页报告；`h-api-smoke.ps1`；PR #31 契约检查 success |
+| 12.07 | 课设报告、接口冒烟脚本、PR #31 复核与 PR #34 过程记录 | 71 页报告；`h-api-smoke.ps1` 5/5 通过；PR #34 记录后续过程提交 |
 
 ## 2 实际提交
 
@@ -28,9 +28,11 @@ a70204d  feat(oplog): 实现操作日志切面与当前用户适配
 f0c0373  docs(be): 补充 IDEA 运行与数据库面板配置说明
 64e93bb  test(db): 新增数据库连通性冒烟脚本
 e7d14b0  docs: 给 H 负责的模块补充中文注释
+413cb39  docs(be): 新增 H 的真实开发过程记录
+b9df39e  test(be): 新增 H 的接口冒烟脚本
 ```
 
-PR：#31，base `main`，head `feat/be-h-audit-oplog`，13 个提交，契约检查成功。
+PR：#31（已合并）包含前 13 个提交；#34 记录后续过程提交，base `main`，head `feat/be-h-audit-oplog`。
 
 ## 3 关键问题与处理
 
