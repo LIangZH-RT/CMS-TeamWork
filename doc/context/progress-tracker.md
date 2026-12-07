@@ -24,6 +24,10 @@
 
 ## Completed
 
+**2026-12-07 README 补「部署与运行」章节** —— 只改文档，不动代码。
+- 覆盖：先决条件（JDK 21 / Tomcat 10.1 / MySQL 8 / Node 20.19+）、环境变量与建库、命令行 `mvn package` → `ROOT.war` → 外部 Tomcat、启动成功判据（Flyway 到 v11 + 「权限覆盖检查通过」）、`/api/health` 与 `scripts/verify/auth-smoke.ps1` 冒烟、前端 `npm run build` + Nginx 同源反代（`try_files` 回落、`client_max_body_size 25m`、`storage/` 不经 Nginx）、IDEA Ultimate 的 Tomcat 运行配置（context 必须 `/`）与 Vite 代理、常见问题表。
+- 内容全部对照现有事实核对：`pom.xml` 的 `finalName=ROOT`、`application.properties` 的占位符、`V1`～`V11`、`HealthController`、`web/src/api/http.js` 的空 `baseURL` 与 `createWebHistory`。**仍然没有新增真实启动验证**——本章是操作说明，不是 E2E 证据。
+
 **2026-12-07 修复：`sort=字段,方向` 被 Spring 按逗号拆开，三个列表接口一律 40018** —— 真实后端联调暴露，契约 mock 不暴露（mock 自己 `split(',')`）。
 - **现象**：后台「我的文章」「全部文章」「操作日志」一进页面就弹「排序字段或方向不在允许范围内」且列表为空；前台点「最早发布」整页「文章列表加载失败」。#6 默认就带 `sort=updated_at,desc`、#44 默认带 `sort=created_at,desc`，所以后台是两个页面必现。
 - **根因**：Spring 默认 `StringToCollectionConverter` 把单个参数值按逗号拆成多项，`@RequestParam List<String> sort` 收到 `["updated_at","desc"]`；`ArticleFilter` / `PublicArticleQuery` / `SortParser` 要求每项都含逗号方向，于是一律抛 `400 SORT_FIELD_INVALID`。**契约没错**（openapi 是 `array + explode:true`，逗号属于值本身），错在绑定层。
